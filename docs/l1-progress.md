@@ -1,0 +1,30 @@
+# L1 Progress Tracking
+
+| Item | Description | Status | Evidence |
+|---|---|:---:|---|
+| **0.1** | `normalizeDomain` strict order, protocol-relative, IP-literal rejection, punycode | Complete | `tests/contracts.test.js` |
+| **0.2** | `isValidE164` exactly `^\+[1-9]\d{6,14}$` & comments matching docs/contracts.md | Complete | `tests/contracts.test.js`, exact grep match |
+| **0.3** | `normalizeAmount` digits-only integer string, decimals rejected, `normalizeCompany` no truncation | Complete | `tests/contracts.test.js` |
+| **0.4** | `enums.js`: `AGENT_NAMES`, frozen `FLAG_REGISTRY`, `canEmit(flagId, agent)` | Complete | `tests/contracts.test.js` |
+| **0.5** | `entity.js`: value validation per kind, `confirmed` required boolean, `discoveredBy` rules | Complete | `tests/contracts.test.js` |
+| **0.6** | `agent-result.js`: `agent` in `AGENT_NAMES`, `kind` in `("check"\|"llm_call"\|"agent")`, `canEmit`, required checkId/durationMs/arrays | Complete | `tests/contracts.test.js` |
+| **0.7** | `case-file.js`: control only `processedEntitiesByAgent`, 6 relational refinements | Complete | `tests/contracts.test.js` |
+| **0.8** | Fixtures & Scenarios (A, B, C): kind, caseFile builder, discovered entity URL evidence, eligibility matching 3.5, lookalike_domain quote, provisional confidence, L5 quote check | Complete | `tests/contracts.test.js` |
+| **0.9** | Invalid fixtures: specific error causes asserted | Complete | `tests/contracts.test.js` |
+| **1.1** | L0 schema vs docs/contracts.md section 5 audit and decisions | Pending | Report |
+| **1.2** | Migrations: migration 1 (L0), migration 2 (target schema rebuild), `schema_migrations` | Pending | lib/db/migrations/ |
+| **1.3** | Foreign keys ON, WAL, busy timeout, cascade deletion test | Pending | tests/db.test.js |
+| **1.4** | Enum CHECK constraints match enums.js test | Pending | tests/db.test.js |
+| **1.5** | L0 to L1 migration test with seeded data, idempotency test | Pending | tests/db.test.js |
+| **2.1** | State machine: terminal states, fail transitions, full matrix test | Pending | tests/state-machine.test.js |
+| **2.2** | Repositories in `lib/db/`: contract validation on read/write, JSON validation, transactions | Pending | lib/db/ |
+| **2.3** | `deleteExpired` cascade deletion, path verification inside upload directory | Pending | tests/db.test.js |
+| **2.4** | Repository round-trips, bad data rejection, feedback/graph survival tests | Pending | tests/db.test.js |
+| **3.1** | `lib/caseFile.js`: `getCaseFile(checkId)` and `renderMarkdown(snapshot, options)` | Pending | lib/caseFile.js |
+| **3.2** | Case file persistence, assembly, and markdown rendering tests for 3 scenarios | Pending | tests/case-file.test.js |
+| **4.1** | `lib/logger.js` with pino: structured logs, secret/content redaction test | Pending | lib/logger.js, tests/logger.test.js |
+| **4.2** | `POST /api/checks` route validation against `CheckSubmission`, `ApiError` responses, route tests | Pending | app/api/checks/route.js, tests/api.test.js |
+| **4.3** | `scripts/validate-contracts.js` contract validator script | Pending | scripts/validate-contracts.js |
+| **4.4** | Full L1 gate execution: test, lint, build, validate-contracts, smoke | Pending | CLI execution |
+| **4.5** | README, AGENTS.md update, PROVISIONAL header audit & removal | Pending | AGENTS.md, README.md |
+| **4.6** | Final report with proof, commit logs, and L2 handoff summary | Pending | Final response |

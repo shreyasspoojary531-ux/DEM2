@@ -53,8 +53,11 @@ import { validFixtures } from "../lib/contracts/fixtures/valid/valid-fixtures.js
 import { invalidFixtures } from "../lib/contracts/fixtures/invalid/invalid-fixtures.js";
 import {
   clearScamScenario,
+  buildClearScamCaseFile,
   genuineNoticeScenario,
+  buildGenuineNoticeCaseFile,
   ambiguousThinEvidenceScenario,
+  buildAmbiguousThinEvidenceCaseFile,
 } from "../lib/contracts/fixtures/scenarios/index.js";
 
 test("Contract Registry: exactly 28 unique flags with valid severities and emitters", () => {
@@ -163,6 +166,84 @@ test("Fixtures: every invalid fixture fails with expected error message", () => 
   }
 });
 
+/**
+ * Test-only pure helper computing agent eligibility per ARCHITECTURE section 3.5.
+ * Used exclusively in tests to verify scenarios match eligibility contracts.
+ */
+function computeEligibleAgents(caseFile, round) {
+  const eligible = new Set();
+  const hasMessageText = caseFile.inputs.some(
+    (i) => i.type === "text" && typeof i.value === "string" && i.value.trim().length > 0
+  );
+
+  if (round === 1) {
+    if (hasMessageText) {
+      eligible.add("message_analyst");
+      eligible.add("classifier_client");
+    }
+  }
+
+  const entities = caseFile.entities || [];
+  const processedByAgent = (caseFile.control && caseFile.control.processedEntitiesByAgent) || {};
+
+  function hasUnprocessed(agent, kinds) {
+    const processed = new Set(processedByAgent[agent] || []);
+    return entities.some((e) => kinds.includes(e.kind) && !processed.has(`${e.kind}:${e.value}`));
+  }
+
+  if (hasUnprocessed("website_forensics", ["domain", "url"])) {
+    eligible.add("website_forensics");
+  }
+  if (hasUnprocessed("payment_entity", ["upi", "phone", "handle", "email", "domain"])) {
+    eligible.add("payment_entity");
+  }
+  if (hasUnprocessed("official_verifier", ["company", "domain"])) {
+    eligible.add("official_verifier");
+  }
+  if (hasUnprocessed("reputation_osint", ["company", "domain", "handle", "youtube_url"])) {
+    eligible.add("reputation_osint");
+  }
+
+  return eligible;
+}
+
+/**
+ * Test-only pure helper verifying quote evidence matches case file text under L5 rule
+ * (whitespace collapsed, case-insensitive, against inputs, entity values, and message text).
+ */
+function verifyQuotesUnderL5Rule(caseFile) {
+  const textCorpus = [
+    ...caseFile.inputs.map((i) => i.value || ""),
+    ...caseFile.entities.map((e) => e.value || ""),
+  ]
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .toLowerCase();
+
+  for (const finding of caseFile.findings) {
+    for (const flag of finding.flags) {
+      for (const ev of flag.evidence) {
+        if (ev.type === "quote") {
+          const normalizedQuote = ev.value.replace(/\s+/g, " ").toLowerCase();
+          assert.ok(
+            textCorpus.includes(normalizedQuote),
+            `Quote evidence '${ev.value}' not found in case file text under L5 rule (flag: ${flag.id}, agent: ${finding.agent})`
+          );
+        }
+      }
+    }
+    for (const ne of finding.newEntities) {
+      if (ne.evidence && ne.evidence.type === "quote") {
+        const normalizedQuote = ne.evidence.value.replace(/\s+/g, " ").toLowerCase();
+        assert.ok(
+          textCorpus.includes(normalizedQuote),
+          `NewEntity quote evidence '${ne.evidence.value}' not found in case file text under L5 rule`
+        );
+      }
+    }
+  }
+}
+
 test("Scenarios: Clear Scam (Scenario A) validates against CaseFile and sub-schemas", () => {
   // 1. CheckSubmission validates
   const subParse = CheckSubmissionSchema.safeParse(clearScamScenario.submission);
@@ -180,15 +261,30 @@ test("Scenarios: Clear Scam (Scenario A) validates against CaseFile and sub-sche
     assert.ok(resParse.success, `Scenario A result (${res.agent}) failed: ${JSON.stringify(resParse.error?.issues)}`);
   }
 
-  // 4. Assemble into CaseFile and validate
-  const caseFile = {
-    ...clearScamScenario.caseFile,
-    entities: clearScamScenario.entities,
-    findings: clearScamScenario.results,
-  };
+  // 4. Assemble using fixture builder and validate
+  const caseFile = buildClearScamCaseFile();
+  assert.ok(caseFile.entities.length > 0, "Scenario A must have non-empty entities");
+  assert.ok(caseFile.findings.length > 0, "Scenario A must have non-empty findings");
+  assert.ok(caseFile.events.length > 0, "Scenario A must have non-empty events");
+
   const cfParse = CaseFileSchema.safeParse(caseFile);
   assert.ok(cfParse.success, `Scenario A CaseFile failed: ${JSON.stringify(cfParse.error?.issues)}`);
   assert.equal(clearScamScenario.expectedRiskLevel, "high");
+  assert.equal(clearScamScenario.expectedConfidence, "high");
+  assert.equal(clearScamScenario.confidenceProvisional, true);
+
+  // 5. Test L5 quote rule & eligibility
+  verifyQuotesUnderL5Rule(caseFile);
+  const eligibleR1 = computeEligibleAgents(
+    { ...caseFile, entities: clearScamScenario.entities.filter((e) => e.round === 0), control: { processedEntitiesByAgent: {} } },
+    1
+  );
+  assert.ok(eligibleR1.has("message_analyst"));
+  assert.ok(eligibleR1.has("classifier_client"));
+  assert.ok(eligibleR1.has("payment_entity"));
+  assert.ok(eligibleR1.has("website_forensics"));
+  assert.ok(eligibleR1.has("official_verifier"));
+  assert.ok(eligibleR1.has("reputation_osint"));
 });
 
 test("Scenarios: Genuine Notice (Scenario B) validates against CaseFile and sub-schemas", () => {
@@ -208,15 +304,20 @@ test("Scenarios: Genuine Notice (Scenario B) validates against CaseFile and sub-
     assert.ok(resParse.success, `Scenario B result (${res.agent}) failed: ${JSON.stringify(resParse.error?.issues)}`);
   }
 
-  // 4. Assemble into CaseFile and validate
-  const caseFile = {
-    ...genuineNoticeScenario.caseFile,
-    entities: genuineNoticeScenario.entities,
-    findings: genuineNoticeScenario.results,
-  };
+  // 4. Assemble using fixture builder and validate
+  const caseFile = buildGenuineNoticeCaseFile();
+  assert.ok(caseFile.entities.length > 0, "Scenario B must have non-empty entities");
+  assert.ok(caseFile.findings.length > 0, "Scenario B must have non-empty findings");
+  assert.ok(caseFile.events.length > 0, "Scenario B must have non-empty events");
+
   const cfParse = CaseFileSchema.safeParse(caseFile);
   assert.ok(cfParse.success, `Scenario B CaseFile failed: ${JSON.stringify(cfParse.error?.issues)}`);
   assert.equal(genuineNoticeScenario.expectedRiskLevel, "low");
+  assert.equal(genuineNoticeScenario.expectedConfidence, "high");
+  assert.equal(genuineNoticeScenario.confidenceProvisional, true);
+
+  // 5. Test L5 quote rule & eligibility
+  verifyQuotesUnderL5Rule(caseFile);
 });
 
 test("Scenarios: Ambiguous Thin Evidence (Scenario C) validates against CaseFile and sub-schemas", () => {
@@ -236,13 +337,18 @@ test("Scenarios: Ambiguous Thin Evidence (Scenario C) validates against CaseFile
     assert.ok(resParse.success, `Scenario C result (${res.agent}) failed: ${JSON.stringify(resParse.error?.issues)}`);
   }
 
-  // 4. Assemble into CaseFile and validate
-  const caseFile = {
-    ...ambiguousThinEvidenceScenario.caseFile,
-    entities: ambiguousThinEvidenceScenario.entities,
-    findings: ambiguousThinEvidenceScenario.results,
-  };
+  // 4. Assemble using fixture builder and validate
+  const caseFile = buildAmbiguousThinEvidenceCaseFile();
+  assert.ok(caseFile.entities.length > 0, "Scenario C must have non-empty entities");
+  assert.ok(caseFile.findings.length > 0, "Scenario C must have non-empty findings");
+  assert.ok(caseFile.events.length > 0, "Scenario C must have non-empty events");
+
   const cfParse = CaseFileSchema.safeParse(caseFile);
   assert.ok(cfParse.success, `Scenario C CaseFile failed: ${JSON.stringify(cfParse.error?.issues)}`);
   assert.equal(ambiguousThinEvidenceScenario.expectedRiskLevel, "cannot_verify");
+  assert.equal(ambiguousThinEvidenceScenario.expectedConfidence, "low");
+  assert.equal(ambiguousThinEvidenceScenario.confidenceProvisional, true);
+
+  // 5. Test L5 quote rule & eligibility
+  verifyQuotesUnderL5Rule(caseFile);
 });
