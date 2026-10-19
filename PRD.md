@@ -201,11 +201,14 @@ Owns the case file. Runs extraction, then rounds: it evaluates which agents can 
 
 Plain code, fully explainable. The initial values below are starting points to tune against the test set.
 
-- Each flag has a severity weight (for example fee before selection: 30, personal payment ID for an organisation: 25, domain under 30 days old: 20, not found on official portal: 20, urgency: 10, off-platform contact: 10).
+- Each flag has a severity weight (for example fee before selection: 30, personal payment ID for an organisation: 25, domain under 30 days old: 20, not found on official portal: 20, urgency: 10, off-platform contact: 10). Each flag id is counted only once, even if multiple agents emit it. `classifier_high` has weight 0 (informational).
 - The classifier probability adds up to 25 points.
-- **Hard rules override the sum:** a fee demand for a scholarship, any request to rent or hand over a bank account, SIM or ATM card, or a match with a known scam in the graph results in High.
+- **Hard rules override the sum (and force High even when the cannot_verify condition applies):**
+  - `scholarship_fee_demand`: a fee demand for a scholarship offer results in High.
+  - `mule_account_request`: any request to rent or hand over a bank account, SIM card, or ATM card results in High.
+  - `graph_match`: a match with a known scam identifier in the scam graph results in High.
 - **Thresholds:** below 25 is Low, 25 to 59 is Medium, 60 and above is High.
-- **Cannot verify:** if fewer than 40% of the eligible checks completed and the score is below 60, the outcome is Cannot verify, never Low. Skipped agents are not eligible and are not counted.
+- **Cannot verify:** if fewer than 40% of the eligible checks completed and the score is below 60, the outcome is Cannot verify (unless a hard rule fired), never Low. Skipped agents are not eligible and are not counted. If there are zero eligible agents, the outcome is Cannot verify with Low confidence.
 - **Confidence:** the share of eligible checks that completed, shown as Low, Medium or High confidence. Skipped agents do not lower it; failed or timed-out agents do.
 
 ## 11. Report
@@ -242,16 +245,16 @@ The report writer must only use evidence supplied by the agents. If the evidence
 
 | Table | Key fields |
 |---|---|
-| `checks` | id, status, language, risk_level, score, confidence, created_at, expires_at |
-| `check_inputs` | check_id, type (text, image, url, upi, company, handle, phone), value or temporary file reference |
-| `entities` | check_id, kind, value, source (extracted, user-added or discovered), discovered_by, round, confirmed |
-| `agent_results` | check_id, agent, round, kind, status (ok, skipped, could_not_check), reason, flags_json, new_entities_json, duration_ms |
-| `check_events` | check_id, round, type, agent, status, summary, created_at |
-| `reports` | check_id, report_json |
-| `graph_nodes` | id, kind, value, first_seen, report_count |
-| `graph_edges` | node_a, node_b, check_ref, created_at |
-| `feedback` | check_id (cleared when the check is deleted), verdict, risk_level_shown, comment, created_at |
-| `lookup_cache` | key, result_json, fetched_at, ttl |
+| `checks` | id (UUID), status, current_round (default 0), language, risk_level, score (int 0..100), confidence, failure_reason, created_at, updated_at, expires_at |
+| `check_inputs` | id (int), check_id, type (text, image, url, upi, company, handle, phone, youtube_url), value, file_path, mime_type, size_bytes, created_at |
+| `entities` | id (int), check_id, kind, value, source (extracted, user-added or discovered), discovered_by, round, confirmed, evidence_json |
+| `agent_results` | id (int), check_id, agent, round, kind, status (ok, skipped, could_not_check), reason, flags_json, new_entities_json, processed_json, unchecked_json, manual_checks_json, duration_ms |
+| `check_events` | id (int), check_id, round, type, agent, status, summary, created_at |
+| `reports` | check_id, report_json, created_at |
+| `graph_nodes` | id (int), kind, value, first_seen, last_seen, report_count |
+| `graph_edges` | id (int), node_a, node_b, check_ref (opaque string), created_at |
+| `feedback` | id (int), check_id (cleared when the check is deleted), verdict ("right" \| "wrong"), risk_level_shown, comment, created_at |
+| `lookup_cache` | key, result_json, fetched_at (int epoch seconds), ttl_seconds |
 
 Retention: checks, inputs and reports are deleted after 24 hours. Uploaded images are deleted right after extraction. Only graph rows and anonymous feedback persist.
 

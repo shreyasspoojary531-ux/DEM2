@@ -153,6 +153,11 @@ Example: if the user submits only a chat screenshot, extraction runs first. Agen
 
 An agent may return `newEntities`, for example a linked domain found by Website Forensics or another handle found by Reputation. The coordinator merges them, and they can make agents eligible in round 2. Safeguards: at most 2 rounds, at most 5 discovered entities per agent per round, only domain, handle and company kinds, evidence required (the page or quote they came from), normalization and deduplication, a `discovered` source marker, and the SSRF guard before any fetch.
 
+Round execution and scoring rules:
+- In round 2, the coordinator runs and records results only for agents that became newly eligible based on newly discovered entities; it writes no skipped rows for the rest.
+- For scoring, each (agent, round) result with status `ok` or `could_not_check` counts once toward eligibility; skipped results are not counted.
+- Website-related agents key their processed lists on the domain entity. A submitted URL creates both a `url` entity and a derived `domain` entity. Fields submitted in the initial form (`upiId`, `company`, `handle`, `phone`, `youtubeUrl`) create entities with source `"user"` and round 0.
+
 ### 3.8 Markdown view
 
 `lib/caseFile.js` exposes `renderMarkdown(snapshot, options)`, which produces a compact human-readable markdown view of the case file. It is used to give an agent a short view of the case inside its prompt, for debugging, and for a "show the case file" demo screen. It is output only and is never parsed back.
@@ -298,16 +303,16 @@ Sequence:
 
 | Table | Columns |
 |---|---|
-| `checks` | id (text, pk), status, language, risk_level, score, confidence, created_at, expires_at |
-| `check_inputs` | id, check_id, type (text, image, url, upi, company, handle, phone), value, file_path (nullable, temporary) |
-| `entities` | id, check_id, kind, value, source (extracted, user or discovered), discovered_by (agent, nullable), round, confirmed (bool) |
-| `agent_results` | id, check_id, agent, round, kind (check, llm_call or agent), status (ok, skipped, could_not_check), reason, flags_json, verified_json, new_entities_json, trace_json, notes, duration_ms |
-| `check_events` | id, check_id, round, type, agent (nullable), status, summary, created_at (append-only timeline) |
-| `reports` | check_id (pk), report_json, created_at |
-| `graph_nodes` | id, kind, value (unique with kind), first_seen, report_count |
-| `graph_edges` | id, node_a, node_b, check_ref, created_at |
-| `feedback` | id, check_id (nullable, set to null when the check is deleted), verdict, risk_level_shown, comment (max 500 characters), created_at |
-| `lookup_cache` | key (pk), result_json, fetched_at, ttl_seconds |
+| `checks` | id (text, pk, UUID), status, current_round (integer, default 0), language, risk_level, score (integer, CHECK 0..100), confidence, failure_reason (text, nullable), created_at (text, ISO), updated_at (text, ISO), expires_at (text, ISO) |
+| `check_inputs` | id (integer, pk, autoincrement), check_id (text, fk), type (text, image, url, upi, company, handle, phone, youtube_url), value, file_path (nullable, temporary), mime_type (text, nullable), size_bytes (integer, nullable), created_at (text, ISO) |
+| `entities` | id (integer, pk, autoincrement), check_id (text, fk), kind, value, source (extracted, user or discovered), discovered_by (agent, nullable), round, confirmed (bool), evidence_json (nullable), UNIQUE(check_id, kind, value) |
+| `agent_results` | id (integer, pk, autoincrement), check_id (text, fk), agent, round, kind (check, llm_call or agent), status (ok, skipped, could_not_check), reason, flags_json, verified_json, new_entities_json, processed_json, unchecked_json, manual_checks_json, trace_json, notes, duration_ms, UNIQUE(check_id, agent, round) |
+| `check_events` | id (integer, pk, autoincrement), check_id (text, fk), round, type (stage, round, agent, complete, error), agent (nullable), status (nullable), summary (nullable), created_at (append-only timeline) |
+| `reports` | check_id (text, pk, fk), report_json, created_at |
+| `graph_nodes` | id (integer, pk, autoincrement), kind, value (unique with kind), first_seen, last_seen (not null), report_count |
+| `graph_edges` | id (integer, pk, autoincrement), node_a (integer, fk), node_b (integer, fk), check_ref (text, not null, deliberately not a foreign key), created_at |
+| `feedback` | id (integer, pk, autoincrement), check_id (text, nullable, set to null when check is deleted), verdict ("right" \| "wrong"), risk_level_shown, comment (max 500 characters), created_at |
+| `lookup_cache` | key (text, pk), result_json, fetched_at (integer, epoch seconds), ttl_seconds (integer) |
 
 A cleanup job runs on startup and hourly: deletes expired checks and everything attached to them. Graph rows and feedback persist. Feedback stores no check content.
 
@@ -353,13 +358,19 @@ Contract shared by all agents:
   status: "ok" | "skipped" | "could_not_check",
   reason: string,            // required when skipped or could_not_check
   flags: [{ id, title, severity: "low"|"medium"|"high", explanation,
-            evidence: [{ type: "quote"|"url", value }] }],   // id comes from the flag registry
+            evidence: [{ type: "quote"|"url", value }] }],   // id from registry; severity matches registry; max 20 flags
   verified: string[],
-  newEntities: [{ kind, value, evidence }],   // discoveries, merged by the coordinator
+  newEntities: [{ kind, value, evidence }],   // max 5 discoveries (domain, handle, company)
+  processedEntities: string[], // "kind:value" pairs examined in this execution
+  unchecked: string[],         // entity keys or items eligible but left unchecked
+  manualChecks: [{ label: string, url: string }], // pointers for manual user verification (http or https only)
   trace: [],                 // optional tool-call trace
   notes: string
 }
 ```
+
+When `status` is not `"ok"`: `flags`, `verified`, `newEntities`, `processedEntities`, `unchecked`, and `manualChecks` must all be empty.
+Message-text agents (Message Analyst, Classifier client) run in round 1 only.
 
 Registry: `lib/agents/index.js` exports a list of `{ name, canRun(snapshot), run(snapshot) }`. `canRun` is a cheap deterministic rule (section 3.5); `run` returns an AgentResult and never writes to the database. Adding an agent means adding one file and one registry line.
 
@@ -378,11 +389,14 @@ The coordinator emits events: `{ type: "agent", agent, round, status: "started"|
 
 Pure code in `lib/scoring/score.js`, configured by one file (`lib/scoring/config.js`) so weights can be tuned against the test set.
 
-1. Sum flag weights (by flag id, falling back to severity).
+1. Sum flag weights (by flag id, falling back to severity). Each flag id is counted only once, even if multiple agents emit it. `classifier_high` has weight 0 (informational, highlighting top terms in message).
 2. Add up to 25 points from the classifier probability when present.
-3. Apply hard rules, each forcing High: fee demand for a scholarship; request to rent or hand over a bank account, SIM or ATM card; graph match with a known scam.
+3. Apply hard rules, each forcing High risk (hard rules override and force High even when the cannot_verify condition applies):
+   - `scholarship_fee_demand`: fee demand for a scholarship offer.
+   - `mule_account_request`: request to rent or hand over a bank account, SIM card, or ATM card.
+   - `graph_match`: match with a known scam identifier in the scam graph.
 4. Map the score: below 25 Low, 25 to 59 Medium, 60 and above High.
-5. If fewer than 40% of eligible agents completed (status ok, versus could_not_check) and the score is below 60, return Cannot verify. Skipped agents are not eligible and are not counted.
+5. If fewer than 40% of eligible agents completed (status ok, versus could_not_check) and the score is below 60, return Cannot verify (unless a hard rule fired). Skipped agents are not eligible and are not counted. If there are zero eligible agents, the outcome is Cannot verify with Low confidence.
 6. Confidence is the share of eligible checks that completed (Low, Medium, High). Skipped agents do not lower it; failed or timed-out agents do.
 
 The function returns the score, level, confidence and the list of rules and flags that contributed, so every result is explainable.
