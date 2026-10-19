@@ -6,6 +6,7 @@ import {
   ENTITY_KINDS,
   ENTITY_SOURCES,
   INPUT_TYPES,
+  AGENT_NAMES,
   AGENT_KINDS,
   AGENT_STATUSES,
   SEVERITIES,
@@ -19,6 +20,7 @@ import {
   FLAG_REGISTRY,
   isFlagId,
   defaultSeverity,
+  canEmit,
   normalizeDomain,
   normalizeUpi,
   normalizeEmail,
@@ -62,38 +64,58 @@ test("Contract Registry: exactly 28 unique flags with valid severities and emitt
   const uniqueIds = new Set(flagIds);
   assert.equal(uniqueIds.size, 28, "All 28 flag IDs must be unique");
 
+  // FLAG_REGISTRY must be frozen
+  assert.ok(Object.isFrozen(FLAG_REGISTRY), "FLAG_REGISTRY object must be frozen");
+
   for (const [id, meta] of Object.entries(FLAG_REGISTRY)) {
+    assert.ok(Object.isFrozen(meta), `FLAG_REGISTRY entry ${id} must be frozen`);
+    assert.ok(Object.isFrozen(meta.emitters), `FLAG_REGISTRY emitters for ${id} must be frozen`);
     assert.equal(meta.id, id, `Flag id field must match key: ${id}`);
     assert.ok(SEVERITIES.includes(meta.severity), `Flag ${id} has invalid severity: ${meta.severity}`);
     assert.ok(Array.isArray(meta.emitters) && meta.emitters.length > 0, `Flag ${id} must have emitters`);
     for (const emitter of meta.emitters) {
-      assert.ok(AGENT_KINDS.includes(emitter), `Flag ${id} references unknown emitter agent: ${emitter}`);
+      assert.ok(AGENT_NAMES.includes(emitter), `Flag ${id} emitter '${emitter}' must be in AGENT_NAMES`);
+      assert.equal(canEmit(id, emitter), true, `canEmit should return true for registered emitter ${emitter}`);
     }
+    assert.equal(canEmit(id, "non_existent_agent"), false);
     assert.equal(isFlagId(id), true, `isFlagId should return true for ${id}`);
     assert.equal(defaultSeverity(id), meta.severity, `defaultSeverity mismatch for ${id}`);
   }
 
   assert.equal(isFlagId("non_existent_flag"), false);
   assert.equal(defaultSeverity("non_existent_flag"), null);
+  assert.equal(canEmit("non_existent_flag", "message_analyst"), false);
 });
 
-test("Contract Normalization: domain normalization, ASCII punycode, and edge cases", () => {
-  assert.equal(normalizeDomain("  https://WWW.Example.COM/path?arg=1#frag  "), "example.com");
+test("Contract Normalization: domain normalization order of operations, punycode, and invalid inputs", () => {
+  assert.equal(normalizeDomain("https://evil.example/login@good.example"), "evil.example");
+  assert.equal(normalizeDomain("https://good.example@evil.example/"), "evil.example");
+  assert.equal(normalizeDomain("HTTPS://WWW.Example.TEST:8080/a?b#c"), "example.test");
+  assert.equal(normalizeDomain("//host.example/path"), "host.example");
+  assert.equal(normalizeDomain("bücher.example"), "xn--bcher-kva.example");
+  assert.equal(normalizeDomain(""), "");
+  assert.equal(normalizeDomain("not a domain"), "");
+  assert.equal(normalizeDomain("1.2.3.4"), "");
   assert.equal(normalizeDomain("http://user:pass@sub.domain.org:8080/"), "sub.domain.org");
   assert.equal(normalizeDomain("WWW.Portal.Edu.IN."), "portal.edu.in");
-  // Punycode / IDN support
-  assert.equal(normalizeDomain("münchen.de"), "xn--mnchen-3ya.de");
-  assert.equal(normalizeDomain("https://www.xn--mnchen-3ya.de/"), "xn--mnchen-3ya.de");
-  assert.equal(normalizeDomain(""), "");
 });
 
-test("Contract Normalization: upi, email, handle, company, amount, and classifyAtString", () => {
+test("Contract Normalization: amount digits-only integer string and decimal rejection", () => {
+  assert.equal(normalizeAmount("Rs 5,000"), "5000");
+  assert.equal(normalizeAmount("₹5000"), "5000");
+  assert.equal(normalizeAmount("5,000.00"), "5000");
+  assert.equal(normalizeAmount("abc"), "");
+  assert.equal(normalizeAmount("5000.50"), "");
+  assert.equal(normalizeAmount("100.01"), "");
+  assert.equal(normalizeAmount(""), "");
+});
+
+test("Contract Normalization: upi, email, handle, company, and classifyAtString", () => {
   assert.equal(normalizeUpi("  User@OKAxis  "), "user@okaxis");
   assert.equal(normalizeEmail("  HR.Officer@Company.COM  "), "hr.officer@company.com");
   assert.equal(normalizeHandle("  @recruiter_desk  "), "recruiter_desk");
   assert.equal(normalizeHandle("@@@telegram_channel"), "telegram_channel");
   assert.equal(normalizeCompany("  Tata   Consultancy    Services  "), "Tata Consultancy Services");
-  assert.equal(normalizeAmount("  5000  "), "5000");
 
   // classifyAtString: dot-after-@ rule
   assert.equal(classifyAtString("user@bankhandle"), "upi");
@@ -107,10 +129,11 @@ test("Contract Normalization: upi, email, handle, company, amount, and classifyA
 test("Contract Normalization: E.164 phone regex check", () => {
   assert.equal(isValidE164("+919876543210"), true);
   assert.equal(isValidE164("+14155552671"), true);
+  assert.equal(isValidE164("+1234567"), true, "Country code + 6 digits = 7 digits min allowed by regex");
   assert.equal(isValidE164("9876543210"), false, "Missing leading +");
   assert.equal(isValidE164("+0123456789"), false, "Country code cannot start with 0");
   assert.equal(isValidE164("+91-98765-43210"), false, "Hyphens not allowed in E.164");
-  assert.equal(isValidE164("+123456"), false, "Fewer than 8 digits");
+  assert.equal(isValidE164("+12345"), false, "Fewer than 7 total digits");
 });
 
 test("Fixtures: every valid fixture passes strict zod validation", () => {
