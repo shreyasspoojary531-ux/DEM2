@@ -22,13 +22,18 @@ export async function GET(request) {
     try {
       // Verify env variables first
       const currentEnv = getEnv(process.env);
-      const llmResult = await generate({
+      const res = await generate({
         prompt: "Respond with a JSON object: {\"status\": \"ok\", \"greeting\": \"hello\"}",
         schema: tinyTestSchema,
         timeoutMs: 10000,
         customEnv: currentEnv,
       });
-      result.llm = { status: "ok", result: llmResult };
+      if (res.ok) {
+        result.llm = { status: "ok", result: res.data };
+      } else {
+        result.llm = { status: "error", message: res.error.message, code: res.error.code };
+        return Response.json(result, { status: 503 });
+      }
     } catch (err) {
       result.llm = { status: "error", message: err.message };
       return Response.json(result, { status: 503 });
