@@ -11,11 +11,11 @@
 | **0.7** | `case-file.js`: control only `processedEntitiesByAgent`, 6 relational refinements | Complete | `tests/contracts.test.js` |
 | **0.8** | Fixtures & Scenarios (A, B, C): kind, caseFile builder, discovered entity URL evidence, eligibility matching 3.5, lookalike_domain quote, provisional confidence, L5 quote check | Complete | `tests/contracts.test.js` |
 | **0.9** | Invalid fixtures: specific error causes asserted | Complete | `tests/contracts.test.js` |
-| **1.1** | L0 schema vs docs/contracts.md section 5 audit and decisions | Pending | Report |
-| **1.2** | Migrations: migration 1 (L0), migration 2 (target schema rebuild), `schema_migrations` | Pending | lib/db/migrations/ |
-| **1.3** | Foreign keys ON, WAL, busy timeout, cascade deletion test | Pending | tests/db.test.js |
-| **1.4** | Enum CHECK constraints match enums.js test | Pending | tests/db.test.js |
-| **1.5** | L0 to L1 migration test with seeded data, idempotency test | Pending | tests/db.test.js |
+| **1.1** | L0 schema vs docs/contracts.md section 5 audit and decisions | Complete | Table in report, mapped in migration 002 |
+| **1.2** | Migrations: migration 1 (L0), migration 2 (target schema rebuild), `schema_migrations` | Complete | `lib/db/migrations/` (001, 002, runner) |
+| **1.3** | Foreign keys ON, WAL, busy timeout, cascade deletion test | Complete | `tests/migrations.test.js` |
+| **1.4** | Enum CHECK constraints match enums.js test | Complete | `tests/migrations.test.js` |
+| **1.5** | L0 to L1 migration test with seeded data, idempotency test | Complete | `tests/migrations.test.js` |
 | **2.1** | State machine: terminal states, fail transitions, full matrix test | Pending | tests/state-machine.test.js |
 | **2.2** | Repositories in `lib/db/`: contract validation on read/write, JSON validation, transactions | Pending | lib/db/ |
 | **2.3** | `deleteExpired` cascade deletion, path verification inside upload directory | Pending | tests/db.test.js |
