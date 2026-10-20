@@ -104,9 +104,12 @@ test("Contract Normalization: domain normalization order of operations, punycode
 });
 
 test("Contract Normalization: amount digits-only integer string and decimal rejection", () => {
+  assert.equal(normalizeAmount(".00"), "100");
+  assert.equal(normalizeAmount("100.00"), "100");
+  assert.equal(normalizeAmount("5,000.00"), "5000");
+  assert.equal(normalizeAmount("100.50"), "");
   assert.equal(normalizeAmount("Rs 5,000"), "5000");
   assert.equal(normalizeAmount("₹5000"), "5000");
-  assert.equal(normalizeAmount("5,000.00"), "5000");
   assert.equal(normalizeAmount("abc"), "");
   assert.equal(normalizeAmount("5000.50"), "");
   assert.equal(normalizeAmount("100.01"), "");

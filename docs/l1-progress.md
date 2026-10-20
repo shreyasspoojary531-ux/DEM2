@@ -28,3 +28,4 @@
 | **4.4** | Full L1 gate execution: test, lint, build, validate-contracts, smoke | Complete | All 5 commands exit 0 |
 | **4.5** | README, AGENTS.md update, PROVISIONAL header audit & removal | Complete | `AGENTS.md`, `README.md`, provisional removed from `lib/db`, `lib/cache` |
 | **4.6** | Final report with proof, commit logs, and L2 handoff summary | Complete | Final summary report |
+| **Fixes** | L1 Closing Fixes: DuplicateAgentResultError, normalizeAmount decimal rules, graph node & edge tests | Complete | `tests/contracts.test.js`, `tests/repositories.test.js` |

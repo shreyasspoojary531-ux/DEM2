@@ -14,6 +14,7 @@ import {
   replaceEntities,
   getEntities,
   saveAgentResult,
+  DuplicateAgentResultError,
   getAgentResults,
   appendEvent,
   getEvents,
@@ -237,22 +238,23 @@ test("Repositories: saveAgentResult and getAgentResults with JSON parsing and co
   assert.equal(saved.manualChecks.length, 1);
 
   // Query back
-  const results = getAgentResults(check.id, db);
-  assert.equal(results.length, 1);
-  assert.equal(results[0].flags[0].severity, "high");
-  assert.equal(results[0].durationMs, 450);
-
-  // Upsert on conflict (check_id, agent, round)
-  const updatedResult = {
+  // Duplicate result for same (checkId, agent, round) must throw DuplicateAgentResultError
+  const duplicateAttempt = {
     ...agentResult,
-    durationMs: 600,
-    notes: "Updated note",
+    durationMs: 999,
+    notes: "Attempted overwrite should fail",
   };
-  saveAgentResult(check.id, updatedResult, db);
-  const updatedResults = getAgentResults(check.id, db);
-  assert.equal(updatedResults.length, 1);
-  assert.equal(updatedResults[0].durationMs, 600);
-  assert.equal(updatedResults[0].notes, "Updated note");
+
+  assert.throws(
+    () => saveAgentResult(check.id, duplicateAttempt, db),
+    DuplicateAgentResultError
+  );
+
+  // Verify the first result remains unchanged
+  const unchangedResults = getAgentResults(check.id, db);
+  assert.equal(unchangedResults.length, 1);
+  assert.equal(unchangedResults[0].durationMs, 450);
+  assert.equal(unchangedResults[0].notes, "Analysis complete");
 });
 
 test("Repositories: appendEvent and getEvents ordering", () => {
@@ -325,6 +327,87 @@ test("Repositories: saveReport and getReport validation", () => {
   const retrieved = getReport(check.id, db);
   assert.equal(retrieved.id, "a0000000-0000-0000-0000-000000000001");
   assert.equal(retrieved.whatToVerifyNext[0].step, "Verify domain");
+});
+
+test("Repositories: upsertGraphNode enforces uniqueness on (kind, value) and increments report_count", () => {
+  const db = resetDb();
+
+  const node1 = upsertGraphNode({ kind: "upi", value: "scam@okhdfc" }, db);
+  assert.ok(node1.id);
+  assert.equal(node1.kind, "upi");
+  assert.equal(node1.value, "scam@okhdfc");
+  assert.equal(node1.reportCount, 1);
+  const firstSeen = node1.firstSeen;
+
+  // Insert again with identical (kind, value)
+  const node1Updated = upsertGraphNode({ kind: "upi", value: "scam@okhdfc" }, db);
+  assert.equal(node1Updated.id, node1.id);
+  assert.equal(node1Updated.reportCount, 2);
+  assert.equal(node1Updated.firstSeen, firstSeen);
+
+  // Third time increment
+  const node1Third = upsertGraphNode({ kind: "upi", value: "scam@okhdfc" }, db);
+  assert.equal(node1Third.id, node1.id);
+  assert.equal(node1Third.reportCount, 3);
+
+  // Different kind with same value is separate node
+  const domainNode = upsertGraphNode({ kind: "domain", value: "scam@okhdfc" }, db);
+  assert.notEqual(domainNode.id, node1.id);
+  assert.equal(domainNode.reportCount, 1);
+
+  // Verify total rows in table
+  const count = db.prepare(`SELECT count(*) as count FROM graph_nodes`).get().count;
+  assert.equal(count, 2);
+});
+
+test("Repositories: addGraphEdge enforces node_a < node_b ordering and edge survives check deletion", () => {
+  const db = resetDb();
+  const check = createCheck({}, db);
+
+  const nodeA = upsertGraphNode({ kind: "upi", value: "fraud@okaxis" }, db);
+  const nodeB = upsertGraphNode({ kind: "domain", value: "fraud-portal.com" }, db);
+
+  // Ensure nodeA and nodeB have distinct integer IDs
+  const lowerId = Math.min(nodeA.id, nodeB.id);
+  const higherId = Math.max(nodeA.id, nodeB.id);
+
+  // Pass inverted order (nodeA = higherId, nodeB = lowerId)
+  const edge = addGraphEdge(
+    {
+      nodeA: higherId,
+      nodeB: lowerId,
+      checkRef: check.id,
+    },
+    db
+  );
+
+  assert.ok(edge.id);
+  assert.equal(edge.nodeA, lowerId);
+  assert.equal(edge.nodeB, higherId);
+  assert.equal(edge.checkRef, check.id);
+  assert.ok(edge.nodeA < edge.nodeB, "Edge invariant node_a < node_b must hold");
+
+  // Verify stored in DB with node_a < node_b
+  const dbRow = db.prepare(`SELECT * FROM graph_edges WHERE id = ?`).get(edge.id);
+  assert.equal(dbRow.node_a, lowerId);
+  assert.equal(dbRow.node_b, higherId);
+  assert.ok(dbRow.node_a < dbRow.node_b);
+
+  // Self-loop is rejected
+  assert.throws(
+    () => addGraphEdge({ nodeA: lowerId, nodeB: lowerId, checkRef: check.id }, db),
+    /Self-loop edges are not allowed/
+  );
+
+  // Delete the check
+  db.prepare(`DELETE FROM checks WHERE id = ?`).run(check.id);
+
+  // Verify edge survives check deletion (checkRef is opaque string reference)
+  const edgeAfterCheckDeletion = db.prepare(`SELECT * FROM graph_edges WHERE id = ?`).get(edge.id);
+  assert.ok(edgeAfterCheckDeletion);
+  assert.equal(edgeAfterCheckDeletion.check_ref, check.id);
+  assert.equal(edgeAfterCheckDeletion.node_a, lowerId);
+  assert.equal(edgeAfterCheckDeletion.node_b, higherId);
 });
 
 test("Repositories: Feedback and Graph nodes survive check deletion", () => {
