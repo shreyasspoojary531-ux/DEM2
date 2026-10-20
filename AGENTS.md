@@ -20,7 +20,7 @@ Layers (details in ARCHITECTURE.md section 2): L0 Foundation, L1 Contracts and d
 
 ### Layer status (update this list when a gate passes)
 - [x] L0 Foundation
-- [ ] L1 Contracts and data
+- [x] L1 Contracts and data
 - [ ] L2 Services
 - [ ] L3 Decision
 - [ ] L4 Agents
@@ -28,7 +28,7 @@ Layers (details in ARCHITECTURE.md section 2): L0 Foundation, L1 Contracts and d
 - [ ] L6 API (backend) and UI (later)
 - [ ] L7 Features and hardening
 
-Provisional code built early: `lib/db/index.js`, `lib/cache.js` (audit in L1), `lib/llm/generate.js` (audit in L2), API routes (audit in L6 backend). UI moved to `deferred/ui/`.
+Provisional code built early: `lib/llm/generate.js` (audit in L2), API routes (audit in L6 backend). UI moved to `deferred/ui/`.
 
 ### Layer rules
 1. **Work only on the layer named in the task.** Do not build ahead, and do not start a layer whose lower layers are not marked complete above.

@@ -22,9 +22,9 @@
 | **2.4** | Repository round-trips, bad data rejection, feedback/graph survival tests | Complete | `tests/repositories.test.js` |
 | **3.1** | `lib/caseFile.js`: `getCaseFile(checkId)` and `renderMarkdown(snapshot, options)` | Complete | `lib/caseFile.js` |
 | **3.2** | Case file persistence, assembly, and markdown rendering tests for 3 scenarios | Complete | `tests/case-file.test.js` |
-| **4.1** | `lib/logger.js` with pino: structured logs, secret/content redaction test | Pending | lib/logger.js, tests/logger.test.js |
-| **4.2** | `POST /api/checks` route validation against `CheckSubmission`, `ApiError` responses, route tests | Pending | app/api/checks/route.js, tests/api.test.js |
-| **4.3** | `scripts/validate-contracts.js` contract validator script | Pending | scripts/validate-contracts.js |
-| **4.4** | Full L1 gate execution: test, lint, build, validate-contracts, smoke | Pending | CLI execution |
-| **4.5** | README, AGENTS.md update, PROVISIONAL header audit & removal | Pending | AGENTS.md, README.md |
-| **4.6** | Final report with proof, commit logs, and L2 handoff summary | Pending | Final response |
+| **4.1** | `lib/logger.js` with pino: structured logs, secret/content redaction test | Complete | `lib/logger.js`, `tests/logger.test.js` |
+| **4.2** | `POST /api/checks` route validation against `CheckSubmission`, `ApiError` responses, route tests | Complete | `app/api/checks/route.js`, `tests/api.test.js` |
+| **4.3** | `scripts/validate-contracts.js` contract validator script | Complete | `scripts/validate-contracts.js` (100 fixtures & scenarios pass) |
+| **4.4** | Full L1 gate execution: test, lint, build, validate-contracts, smoke | Complete | All 5 commands exit 0 |
+| **4.5** | README, AGENTS.md update, PROVISIONAL header audit & removal | Complete | `AGENTS.md`, `README.md`, provisional removed from `lib/db`, `lib/cache` |
+| **4.6** | Final report with proof, commit logs, and L2 handoff summary | Complete | Final summary report |

@@ -62,6 +62,12 @@ npm run lint
 npm test
 ```
 
+### Contract Validation
+```bash
+node scripts/validate-contracts.js
+```
+Validates all 100 valid/invalid fixtures, relational constraints, and end-to-end scenario CaseFiles against Zod schemas.
+
 ### Smoke Test
 ```bash
 node scripts/smoke.js
@@ -78,28 +84,34 @@ The smoke test verifies check creation in SQLite, state retention, 24-hour expir
 ├── ARCHITECTURE.md         # Technical architecture and layer definitions
 ├── PRD.md                  # Product requirements and data specifications
 ├── app/
-│   ├── globals.css         # Design tokens, Apple-inspired translucent materials
-│   ├── layout.js           # Responsive header and disclaimer footer
-│   ├── page.js             # Landing page (hero, 3 steps, 6 scam types, CTA)
-│   ├── check/
-│   │   ├── page.js         # Check submission form
-│   │   └── [id]/page.js    # Investigation details and status view
 │   └── api/
 │       ├── health/route.js # Health probe (?llm=1 runs small generate() test)
 │       └── checks/
-│           ├── route.js    # POST /api/checks (creates check)
+│           ├── route.js    # POST /api/checks (CheckSubmission validation)
 │           └── [id]/route.js # GET /api/checks/:id
 ├── lib/
 │   ├── env.js              # Single place reading and validating process.env with Zod
+│   ├── contracts/          # Zod schemas, 28-flag registry, normalizers, fixtures
 │   ├── db/
-│   │   └── index.js        # SQLite migrations (PRD tables) and check state machine
+│   │   ├── index.js        # Typed SQLite repositories, check lifecycle, cleanup
+│   │   ├── state-machine.js # Deterministic 7-state transitions & matrix assertion
+│   │   └── migrations/     # Versioned idempotent SQLite migrations (001, 002)
+│   ├── caseFile.js         # CaseFile assembly from SQLite & pure renderMarkdown
+│   ├── logger.js           # Structured pino logger with secret & user-content redaction
 │   ├── cache.js            # TTL cache implementation on lookup_cache table
 │   └── llm/
 │       └── generate.js     # Unified generate() wrapper, retry, and wrapUntrusted()
 ├── scripts/
+│   ├── validate-contracts.js # Full contract & scenario fixture validation script
 │   └── smoke.js            # End-to-end smoke test script
 ├── tests/
-│   └── foundation.test.js  # Node.js native test suite for L0 Foundation
+│   ├── contracts.test.js   # Zod contract, normalization, and scenario tests
+│   ├── migrations.test.js  # Schema migrations, pragmas, and idempotency tests
+│   ├── repositories.test.js # Typed db repositories, cascade, and cleanup tests
+│   ├── state-machine.test.js # 7x7 state machine Cartesian matrix test
+│   ├── case-file.test.js   # Case file assembly and markdown rendering tests
+│   ├── logger.test.js      # Structured logger redaction tests
+│   └── api.test.js         # API route validation & error handling tests
 └── .env.example            # Environment template
 ```
 
@@ -107,11 +119,11 @@ The smoke test verifies check creation in SQLite, state retention, 24-hour expir
 
 ## 5. Layer Progress
 
-- [x] **L0 Foundation** (Passed: Next.js init, env validation, SQLite schema & state machine, LLM adapter, cache, API routes, responsive UI, lint & smoke tests)
-- [ ] L1 Contracts and data
+- [x] **L0 Foundation** (Passed: Next.js init, env validation, SQLite baseline schema, LLM adapter, cache, API routes, lint & smoke tests)
+- [x] **L1 Contracts and data** (Passed: Zod schemas, 28-flag registry, normalization rules, fixtures, versioned migrations, state machine matrix, typed repositories, case file assembly & markdown, structured logger, API validation)
 - [ ] L2 Services
 - [ ] L3 Decision
 - [ ] L4 Agents
 - [ ] L5 Pipeline
-- [ ] L6 API and UI
+- [ ] L6 API (backend) and UI (later)
 - [ ] L7 Features and hardening

@@ -8,7 +8,7 @@ async function runSmoke() {
   console.log("=== Opportunity Verifier Smoke Test ===");
 
   // 1. Create a check
-  const testId = `smoke_${crypto.randomUUID().slice(0, 8)}`;
+  const testId = crypto.randomUUID();
   console.log(`1. Testing createCheck (id: ${testId})...`);
   try {
     const created = createCheck({ id: testId, language: "en", status: "created" });
@@ -29,7 +29,7 @@ async function runSmoke() {
     const fetched = getCheck(testId);
     if (fetched && fetched.id === testId) {
       console.log("   [PASS] Check fetched successfully from DB");
-      console.log(`          Expires at: ${fetched.expires_at}`);
+      console.log(`          Expires at: ${fetched.expiresAt}`);
     } else {
       console.error("   [FAIL] Could not find created check:", fetched);
       process.exit(1);
