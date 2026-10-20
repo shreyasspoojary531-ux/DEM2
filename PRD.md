@@ -163,7 +163,7 @@ Owns the case file. Runs extraction, then rounds: it evaluates which agents can 
 ### 8.3 Website Forensics
 
 - **Input:** domain or URL.
-- **Checks:** domain age and registrar (RDAP), DNS records, SSL certificate, lookalike distance to well-known organisations, certificate transparency for sibling domains (crt.sh), Wayback history, Google Safe Browsing, URLScan, VirusTotal, copied About-page text via quoted search, missing contact or legal pages.
+- **Checks:** domain age and registrar (RDAP), DNS records, SSL certificate, lookalike distance to well-known organisations, certificate transparency for sibling domains (crt.sh), Wayback history, URLhaus feed lookup and urlscan.io search of existing scans, copied About-page text via quoted search, missing contact or legal pages. A URL not in a feed is never presented as safe.
 - **Tools:** each check is a plain function. The LLM only summarises the combined findings.
 
 ### 8.4 Official Verifier
@@ -265,7 +265,7 @@ Retention: checks, inputs and reports are deleted after 24 hours. Uploaded image
 | LLM (text and vision) | Free-tier provider to start | Behind one generate wrapper so the provider can be swapped. Check current free-tier limits |
 | Web search and dorks | Serper (serper.dev), behind a swappable search wrapper | Returns Google results as JSON, so dorks can be tested directly. 2,500 free queries on signup. Do not scrape results pages ourselves. Cap queries per check and cache results |
 | Domain data | RDAP, DNS, crt.sh, Wayback Machine | Free |
-| Link safety | Google Safe Browsing, URLScan, VirusTotal | Free tiers, rate-limited |
+| Link safety | URLhaus and urlscan.io, free keys, check current terms | Free tiers, rate-limited. A URL not in a feed is never presented as safe |
 | YouTube comments | YouTube Data API | Daily quota applies |
 | Reddit | Site-restricted search or official API | Check current terms and limits |
 | Phone validation | libphonenumber | Local library |

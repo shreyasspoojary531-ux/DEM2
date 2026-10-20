@@ -60,12 +60,12 @@ import {
   buildAmbiguousThinEvidenceCaseFile,
 } from "../lib/contracts/fixtures/scenarios/index.js";
 
-test("Contract Registry: exactly 28 unique flags with valid severities and emitters", () => {
+test("Contract Registry: exactly 29 unique flags with valid severities and emitters", () => {
   const flagIds = Object.keys(FLAG_REGISTRY);
-  assert.equal(flagIds.length, 28, "Flag registry must contain exactly 28 flags");
+  assert.equal(flagIds.length, 29, "Flag registry must contain exactly 29 flags");
 
   const uniqueIds = new Set(flagIds);
-  assert.equal(uniqueIds.size, 28, "All 28 flag IDs must be unique");
+  assert.equal(uniqueIds.size, 29, "All 29 flag IDs must be unique");
 
   // FLAG_REGISTRY must be frozen
   assert.ok(Object.isFrozen(FLAG_REGISTRY), "FLAG_REGISTRY object must be frozen");

@@ -21,6 +21,8 @@ test("lib/env.js: validates required and optional variables", () => {
   });
   assert.equal(valid.LLM_PROVIDER, "gemini");
   assert.equal(valid.DB_PATH, "./data/app.db");
+  assert.equal(valid.UPLOAD_DIR, "./uploads");
+  assert.equal(valid.URLHAUS_AUTH_KEY, undefined);
 });
 
 test("lib/db: initializes tables and enforces state machine", () => {

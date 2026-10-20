@@ -471,9 +471,41 @@ type CaseFile = {
 };
 ```
 
+### 3.15 ToolResult
+Standardized result contract for all external and internal tool operations in L2.
+
+```typescript
+type ToolErrorCode =
+  | "TIMEOUT"
+  | "NETWORK"
+  | "RATE_LIMITED"
+  | "UPSTREAM_ERROR"
+  | "INVALID_INPUT"
+  | "BLOCKED"
+  | "NO_KEY"
+  | "AUTH"
+  | "BUDGET_EXCEEDED"
+  | "PARSE_ERROR";
+
+type ToolResult<T = unknown> =
+  | {
+      ok: true;
+      data: T;
+      cached: boolean;
+      fetchedAt: string; // ISO 8601
+    }
+  | {
+      ok: false;
+      error: {
+        code: ToolErrorCode;
+        message: string; // Must NEVER contain secrets, request URLs with keys, or response bodies
+      };
+    };
+```
+
 ---
 
-## 4. Fixed Flag Registry (28 Flags)
+## 4. Fixed Flag Registry (29 Flags)
 
 Flag IDs and severities are strictly fixed. Agents must emit exact IDs, and flag severities must strictly equal the registry default.
 
@@ -487,6 +519,7 @@ Flag IDs and severities are strictly fixed. Agents must emit exact IDs, and flag
 | `authority_impersonation` | `high` | Message Analyst / Official Verifier | Posing as an official ministry, government authority, or reputable institution. Evidence: quoted message text or official URL. |
 | `task_deposit_script` | `high` | Message Analyst | Small payout followed by mandatory deposit for VIP/premium tasks. Evidence: quoted message text. |
 | `apk_download_prompt` | `high` | Message Analyst | Prompting user to download or install an out-of-store Android APK. Evidence: quoted message text or link. |
+| `url_in_threat_feed` | `high` | Website Forensics / Reputation | URL or host confirmed in a threat feed (URLhaus, urlscan). Evidence: threat feed lookup URL or reference. (A miss is not a flag) |
 | `qr_code_payment_request` | `high` | Message Analyst | Sending a QR code to "receive" funds (reverse UPI collection fraud). Evidence: quoted message text. |
 | `lookalike_domain` | `high` | Website Forensics | Domain visually or phonetically impersonating a legitimate institution. Evidence: verification URL or quoted domain identifier. |
 | `non_gov_domain_claiming_gov` | `high` | Official Verifier / Website Forensics | Claiming to be an official Indian government scheme on a non-`.gov.in` domain. Evidence: quoted domain identifier or official portal URL. |

@@ -338,10 +338,11 @@ Plain async functions that return structured results and never throw (they retur
 | `sslInfo` | Certificate issuer and validity | 24 hours |
 | `waybackFirstSeen` | First archived snapshot | 7 days |
 | `lookalikeCheck` | Distance to known domains in `lib/data/known-domains.json` | none |
-| `safeBrowsing`, `urlscan` | Optional, only when keys exist | 1 hour |
+| `urlhaus` | URL or host lookup in the abuse.ch URLhaus feed, needs Auth-Key | 1 hour |
+| `urlscanSearch` | Search of existing public scans only, no submission, no Pro endpoints | 1 hour |
 | `search` | Search API wrapper with dork builders and a per-run query budget | 6 hours |
 | `fetchPage` | Safe page fetch and text extraction | 1 hour |
-| `youtubeComments` | Official API plus comment heuristics | 6 hours |
+| `youtubeComments` | Deferred, built last: official API plus comment heuristics | 6 hours |
 | `payments` | UPI format validation, phone validation, consistency checks | none |
 
 `fetchPage` protections: allow only http and https, resolve and block private, loopback and link-local addresses (including after redirects), enforce a timeout and a response size limit, strip scripts and return plain text.
@@ -377,9 +378,9 @@ Registry: `lib/agents/index.js` exports a list of `{ name, canRun(snapshot), run
 | Agent | Inputs | Tools | LLM use | Typical failure handling |
 |---|---|---|---|---|
 | Message Analyst | Conversation text | none | Finds red-flag patterns, quotes evidence | LLM error: could_not_check |
-| Website Forensics | Domains | domain tools, search | Summarizes findings | No domain: skipped; lookup error: that item listed as unchecked |
+| Website Forensics | Domains | domain tools, urlhaus, urlscanSearch, search | Summarizes findings | No domain: skipped; lookup error: that item listed as unchecked |
 | Official Verifier | Scheme, organization, links | search, fetchPage | Labels claims verified, unverified or contradicted | Registry lookups without an API become "verify manually" items |
-| Reputation / OSINT | Brand, domain, handles, YouTube URL | search, fetchPage, youtubeComments | Summarizes complaints, judges comment samples | No results is reported as "no reports found", never as safe |
+| Reputation / OSINT | Brand, domain, handles, YouTube URL | search, fetchPage, urlhaus, youtubeComments | Summarizes complaints, judges comment samples | No results is reported as "no reports found", never as safe |
 | Payment and Entity | UPI IDs, phone, domains, handles | payments, graph, search | none or light | Graph error: could_not_check for that part |
 | Classifier client | Conversation text | HTTP to Python service | none | Service down: contributes nothing, listed as could_not_check |
 
@@ -443,6 +444,7 @@ The routes and payloads are defined in PRD.md section 6. Technical notes:
 | Prompt injection from messages, screenshots or web pages | Delimited untrusted blocks, instructions to ignore embedded commands, agents have no action-taking tools, LLM does not decide the risk level |
 | Planted entities from fetched pages or messages | Discovered entities are capped per agent, normalized, deduplicated, marked as discovered with their source, limited to 2 rounds, and still pass the SSRF guard before any fetch |
 | SSRF through user-supplied URLs | `fetchPage` blocks private addresses and unsafe schemes, including after redirects, with timeout and size limits |
+| Third-party lookups | URLs from user input or comments are looked up in threat feeds and never fetched or opened; discovered-entity caps and the SSRF guard still apply |
 | Abuse and quota exhaustion | Rate limiting, per-run query budgets, caching |
 | Data exposure | Images deleted after extraction, checks expire in 24 hours, only identifiers persist with consent, no content in logs |
 | Secret leakage | Secrets only in `.env.local`, read only through `lib/env.js`, never sent to the client |
@@ -480,8 +482,8 @@ The design takes India's Digital Personal Data Protection Act, 2023 into account
 | `SEARCH_PROVIDER` | later | Search adapter (`serper` to start) |
 | `SEARCH_API_KEY` | later | Serper API key |
 | `YOUTUBE_API_KEY` | optional | YouTube comment analysis |
-| `SAFE_BROWSING_API_KEY` | optional | Link safety lookup |
-| `URLSCAN_API_KEY` | optional | URLScan lookup |
+| `URLHAUS_AUTH_KEY` | optional | URLhaus feed lookup (abuse.ch Auth-Key) |
+| `URLSCAN_API_KEY` | optional | urlscan.io search of existing public scans |
 | `CLASSIFIER_URL` | later | Python classifier service address |
 | `DB_PATH` | optional | SQLite file, default `./data/app.db` |
 
