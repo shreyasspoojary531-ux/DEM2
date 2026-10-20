@@ -16,10 +16,10 @@
 | **1.3** | Foreign keys ON, WAL, busy timeout, cascade deletion test | Complete | `tests/migrations.test.js` |
 | **1.4** | Enum CHECK constraints match enums.js test | Complete | `tests/migrations.test.js` |
 | **1.5** | L0 to L1 migration test with seeded data, idempotency test | Complete | `tests/migrations.test.js` |
-| **2.1** | State machine: terminal states, fail transitions, full matrix test | Pending | tests/state-machine.test.js |
-| **2.2** | Repositories in `lib/db/`: contract validation on read/write, JSON validation, transactions | Pending | lib/db/ |
-| **2.3** | `deleteExpired` cascade deletion, path verification inside upload directory | Pending | tests/db.test.js |
-| **2.4** | Repository round-trips, bad data rejection, feedback/graph survival tests | Pending | tests/db.test.js |
+| **2.1** | State machine: terminal states, fail transitions, full matrix test | Complete | `lib/db/state-machine.js`, `tests/state-machine.test.js` |
+| **2.2** | Repositories in `lib/db/`: contract validation on read/write, JSON validation, transactions | Complete | `lib/db/index.js`, `tests/repositories.test.js` |
+| **2.3** | `deleteExpired` cascade deletion, path verification inside upload directory | Complete | `lib/db/index.js`, `tests/repositories.test.js` |
+| **2.4** | Repository round-trips, bad data rejection, feedback/graph survival tests | Complete | `tests/repositories.test.js` |
 | **3.1** | `lib/caseFile.js`: `getCaseFile(checkId)` and `renderMarkdown(snapshot, options)` | Pending | lib/caseFile.js |
 | **3.2** | Case file persistence, assembly, and markdown rendering tests for 3 scenarios | Pending | tests/case-file.test.js |
 | **4.1** | `lib/logger.js` with pino: structured logs, secret/content redaction test | Pending | lib/logger.js, tests/logger.test.js |

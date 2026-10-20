@@ -27,34 +27,35 @@ test("lib/db: initializes tables and enforces state machine", () => {
   if (fs.existsSync(TEST_DB)) fs.unlinkSync(TEST_DB);
   const db = getDb(TEST_DB);
 
-  const check = createCheck({ id: "chk_test_123" }, db);
-  assert.equal(check.id, "chk_test_123");
+  const testId = "11111111-1111-4111-8111-111111111111";
+  const check = createCheck({ id: testId }, db);
+  assert.equal(check.id, testId);
   assert.equal(check.status, "created");
-  assert.ok(check.created_at);
-  assert.ok(check.expires_at);
+  assert.ok(check.createdAt);
+  assert.ok(check.expiresAt);
 
   // Check expires 24 hours later
-  const createdMs = new Date(check.created_at).getTime();
-  const expiresMs = new Date(check.expires_at).getTime();
+  const createdMs = new Date(check.createdAt).getTime();
+  const expiresMs = new Date(check.expiresAt).getTime();
   assert.equal(expiresMs - createdMs, 24 * 60 * 60 * 1000);
 
   // Valid transition: created -> extracting
-  const updated1 = updateStatus("chk_test_123", "extracting", db);
+  const updated1 = updateStatus(testId, "extracting", db);
   assert.equal(updated1.status, "extracting");
 
   // Invalid transition: extracting -> scoring (must go to awaiting_confirmation first)
   assert.throws(
-    () => updateStatus("chk_test_123", "scoring", db),
+    () => updateStatus(testId, "scoring", db),
     /Invalid state transition/
   );
 
   // Valid transition to failed from any state
-  const failed = updateStatus("chk_test_123", "failed", db);
+  const failed = updateStatus(testId, "failed", db);
   assert.equal(failed.status, "failed");
 
   // Failed state has no transitions
   assert.throws(
-    () => updateStatus("chk_test_123", "created", db),
+    () => updateStatus(testId, "created", db),
     /Invalid state transition/
   );
 });
