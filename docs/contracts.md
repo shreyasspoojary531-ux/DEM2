@@ -30,7 +30,7 @@ This document defines every shared data shape, type constraint, validation rule,
    - `phone`: Validated E.164 string format matching regex `^\+[1-9]\d{6,14}$`. (Deep parsing via `libphonenumber-js` occurs in L2 tools).
    - `company`: Trimmed string, consecutive whitespace collapsed to single space, maximum 200 characters.
    - `handle`: Lowercase string with leading `@` removed (e.g. `@career_portal` -> `career_portal`).
-   - `amount`: Cleaned digits-only string representing integer amount in INR.
+   - `amount`: Cleaned digits-only string representing integer amount in INR. A trailing ".00" is accepted and dropped.
    - `youtube_url`: Valid HTTP/HTTPS YouTube link.
 
 3. **Entity Creation & Sources:**

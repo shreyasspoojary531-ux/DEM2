@@ -29,3 +29,4 @@
 | **4.5** | README, AGENTS.md update, PROVISIONAL header audit & removal | Complete | `AGENTS.md`, `README.md`, provisional removed from `lib/db`, `lib/cache` |
 | **4.6** | Final report with proof, commit logs, and L2 handoff summary | Complete | Final summary report |
 | **Fixes** | L1 Closing Fixes: DuplicateAgentResultError, normalizeAmount decimal rules, graph node & edge tests | Complete | `tests/contracts.test.js`, `tests/repositories.test.js` |
+| **Final** | L1 Final Fix: normalizeAmount rules (.00 dropped, other decimals rejected, non-zero), company validation tests, contracts.md doc sentence | Complete | `tests/contracts.test.js`, `lib/contracts/normalize.js`, `docs/contracts.md` |

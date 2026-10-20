@@ -104,12 +104,13 @@ test("Contract Normalization: domain normalization order of operations, punycode
 });
 
 test("Contract Normalization: amount digits-only integer string and decimal rejection", () => {
-  assert.equal(normalizeAmount(".00"), "100");
   assert.equal(normalizeAmount("100.00"), "100");
   assert.equal(normalizeAmount("5,000.00"), "5000");
-  assert.equal(normalizeAmount("100.50"), "");
   assert.equal(normalizeAmount("Rs 5,000"), "5000");
   assert.equal(normalizeAmount("₹5000"), "5000");
+  assert.equal(normalizeAmount("100.50"), "");
+  assert.equal(normalizeAmount(".00"), "");
+  assert.equal(normalizeAmount("0.00"), "");
   assert.equal(normalizeAmount("abc"), "");
   assert.equal(normalizeAmount("5000.50"), "");
   assert.equal(normalizeAmount("100.01"), "");
@@ -122,6 +123,38 @@ test("Contract Normalization: upi, email, handle, company, and classifyAtString"
   assert.equal(normalizeHandle("  @recruiter_desk  "), "recruiter_desk");
   assert.equal(normalizeHandle("@@@telegram_channel"), "telegram_channel");
   assert.equal(normalizeCompany("  Tata   Consultancy    Services  "), "Tata Consultancy Services");
+
+  // Company normalization does not truncate: returns full string with collapsed whitespace
+  const longCompany = "A".repeat(250);
+  const normalizedLongCompany = normalizeCompany(`  ${longCompany}  `);
+  assert.equal(normalizedLongCompany.length, 250, "normalizeCompany must not truncate strings over 200 characters");
+  assert.equal(normalizedLongCompany, longCompany);
+
+  // Schema rejects company values over 200 characters
+  const validEntity = EntitySchema.safeParse({
+    checkId: "11111111-1111-4111-8111-111111111111",
+    kind: "company",
+    value: "A".repeat(200),
+    source: "user",
+    round: 0,
+    confirmed: true,
+  });
+  assert.equal(validEntity.success, true, "Company with exactly 200 characters is accepted");
+
+  const invalidOver200Entity = EntitySchema.safeParse({
+    checkId: "11111111-1111-4111-8111-111111111111",
+    kind: "company",
+    value: "A".repeat(201),
+    source: "user",
+    round: 0,
+    confirmed: true,
+  });
+  assert.equal(invalidOver200Entity.success, false, "Company with > 200 characters must be rejected by schema");
+  assert.ok(
+    invalidOver200Entity.error.issues.some((issue) =>
+      issue.message.includes("at most 200 characters")
+    )
+  );
 
   // classifyAtString: dot-after-@ rule
   assert.equal(classifyAtString("user@bankhandle"), "upi");
