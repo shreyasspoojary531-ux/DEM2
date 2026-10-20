@@ -20,8 +20,8 @@
 | **2.2** | Repositories in `lib/db/`: contract validation on read/write, JSON validation, transactions | Complete | `lib/db/index.js`, `tests/repositories.test.js` |
 | **2.3** | `deleteExpired` cascade deletion, path verification inside upload directory | Complete | `lib/db/index.js`, `tests/repositories.test.js` |
 | **2.4** | Repository round-trips, bad data rejection, feedback/graph survival tests | Complete | `tests/repositories.test.js` |
-| **3.1** | `lib/caseFile.js`: `getCaseFile(checkId)` and `renderMarkdown(snapshot, options)` | Pending | lib/caseFile.js |
-| **3.2** | Case file persistence, assembly, and markdown rendering tests for 3 scenarios | Pending | tests/case-file.test.js |
+| **3.1** | `lib/caseFile.js`: `getCaseFile(checkId)` and `renderMarkdown(snapshot, options)` | Complete | `lib/caseFile.js` |
+| **3.2** | Case file persistence, assembly, and markdown rendering tests for 3 scenarios | Complete | `tests/case-file.test.js` |
 | **4.1** | `lib/logger.js` with pino: structured logs, secret/content redaction test | Pending | lib/logger.js, tests/logger.test.js |
 | **4.2** | `POST /api/checks` route validation against `CheckSubmission`, `ApiError` responses, route tests | Pending | app/api/checks/route.js, tests/api.test.js |
 | **4.3** | `scripts/validate-contracts.js` contract validator script | Pending | scripts/validate-contracts.js |
