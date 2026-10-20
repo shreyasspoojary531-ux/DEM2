@@ -30,3 +30,4 @@
 | **4.6** | Final report with proof, commit logs, and L2 handoff summary | Complete | Final summary report |
 | **Fixes** | L1 Closing Fixes: DuplicateAgentResultError, normalizeAmount decimal rules, graph node & edge tests | Complete | `tests/contracts.test.js`, `tests/repositories.test.js` |
 | **Final** | L1 Final Fix: normalizeAmount rules (.00 dropped, other decimals rejected, non-zero), company validation tests, contracts.md doc sentence | Complete | `tests/contracts.test.js`, `lib/contracts/normalize.js`, `docs/contracts.md` |
+| **Migration fix** | Migration 002 fix: non-UUID checks deletion & cascade, graph_edges MIN/MAX order, self-loop exclusion, deduplication, explicit verdict mapping & unknown exclusion | Complete | `Database Migrations: L0 seed data preserves graph, feedback, and cache across migration 2, and migrations are idempotent` in `tests/migrations.test.js` |

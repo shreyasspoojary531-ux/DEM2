@@ -166,13 +166,79 @@ test("Database Migrations: L0 seed data preserves graph, feedback, and cache acr
   `).run();
 
   rawDb.prepare(`
-    INSERT INTO graph_edges (id, node_a, node_b, check_ref, created_at)
-    VALUES ('edge-1', 'node-1', 'node-2', 'chk-seed-1', '2026-09-01T00:00:00.000Z')
+    INSERT INTO graph_nodes (id, kind, value, first_seen, report_count)
+    VALUES ('node-3', 'phone', '+919876543210', '2026-09-01T00:00:00.000Z', 1)
   `).run();
 
+  // Edge whose old node order is reversed relative to the new integer ids (node-2 to node-1)
+  rawDb.prepare(`
+    INSERT INTO graph_edges (id, node_a, node_b, check_ref, created_at)
+    VALUES ('edge-rev', 'node-2', 'node-1', 'chk-seed-1', '2026-09-01T00:00:00.000Z')
+  `).run();
+
+  // Self-loop edge (node-1 to node-1)
+  rawDb.prepare(`
+    INSERT INTO graph_edges (id, node_a, node_b, check_ref, created_at)
+    VALUES ('edge-loop', 'node-1', 'node-1', 'chk-seed-1', '2026-09-01T00:00:00.000Z')
+  `).run();
+
+  // Duplicate edges (same nodes and check_ref)
+  rawDb.prepare(`
+    INSERT INTO graph_edges (id, node_a, node_b, check_ref, created_at)
+    VALUES ('edge-dup-1', 'node-1', 'node-3', 'chk-seed-2', '2026-09-01T01:00:00.000Z')
+  `).run();
+  rawDb.prepare(`
+    INSERT INTO graph_edges (id, node_a, node_b, check_ref, created_at)
+    VALUES ('edge-dup-2', 'node-3', 'node-1', 'chk-seed-2', '2026-09-01T02:00:00.000Z')
+  `).run();
+
+  // NULL check_ref edge
+  rawDb.prepare(`
+    INSERT INTO graph_edges (id, node_a, node_b, check_ref, created_at)
+    VALUES ('edge-null-ref', 'node-2', 'node-3', NULL, '2026-09-01T03:00:00.000Z')
+  `).run();
+
+  // Seed feedback rows with each of the 6 valid verdict values plus one unknown value
+  const feedbackRows = [
+    { id: 'fb-wrong', verdict: 'wrong', comment: 'Marked wrong' },
+    { id: 'fb-unhelpful', verdict: 'unhelpful', comment: 'Marked unhelpful' },
+    { id: 'fb-inaccurate', verdict: 'inaccurate', comment: 'Marked inaccurate' },
+    { id: 'fb-right', verdict: 'right', comment: 'Marked right' },
+    { id: 'fb-helpful', verdict: 'helpful', comment: 'Marked helpful' },
+    { id: 'fb-accurate', verdict: 'accurate', comment: 'Marked accurate' },
+    { id: 'fb-unknown', verdict: 'spam_verdict', comment: 'Should be excluded' },
+  ];
+  for (const r of feedbackRows) {
+    rawDb.prepare(`
+      INSERT INTO feedback (id, check_id, verdict, comment, created_at)
+      VALUES (?, 'chk-seed-1', ?, ?, '2026-09-02T00:00:00.000Z')
+    `).run(r.id, r.verdict, r.comment);
+  }
+
+  // Seed check with non-UUID id that has child rows and feedback
+  rawDb.prepare(`
+    INSERT INTO checks (id, status, language, risk_level, score, confidence, created_at, expires_at)
+    VALUES ('non-uuid-check-123', 'completed', 'en', 'high', 85, 'high', '2026-09-01T00:00:00.000Z', '2026-09-02T00:00:00.000Z')
+  `).run();
+  rawDb.prepare(`
+    INSERT INTO check_inputs (id, check_id, type, value, file_path)
+    VALUES ('inp-non-uuid', 'non-uuid-check-123', 'text', 'bad offer', NULL)
+  `).run();
+  rawDb.prepare(`
+    INSERT INTO entities (id, check_id, kind, value, source, confirmed)
+    VALUES ('ent-non-uuid', 'non-uuid-check-123', 'domain', 'scammer.example', 'user', 1)
+  `).run();
+  rawDb.prepare(`
+    INSERT INTO agent_results (id, check_id, agent, status, flags_json, verified_json, notes, duration_ms)
+    VALUES ('res-non-uuid', 'non-uuid-check-123', 'message_analyst', 'ok', '[]', '[]', 'test', 50)
+  `).run();
+  rawDb.prepare(`
+    INSERT INTO reports (check_id, report_json, created_at)
+    VALUES ('non-uuid-check-123', '{"summary":"test"}', '2026-09-01T00:00:00.000Z')
+  `).run();
   rawDb.prepare(`
     INSERT INTO feedback (id, check_id, verdict, comment, created_at)
-    VALUES ('fb-1', 'chk-seed-1', 'right', 'Great detection', '2026-09-02T00:00:00.000Z')
+    VALUES ('fb-non-uuid', 'non-uuid-check-123', 'right', 'Feedback on non-uuid check', '2026-09-02T00:00:00.000Z')
   `).run();
 
   rawDb.prepare(`
@@ -196,18 +262,93 @@ test("Database Migrations: L0 seed data preserves graph, feedback, and cache acr
   assert.equal(node.report_count, 5);
   assert.equal(node.last_seen, '2026-09-01T00:00:00.000Z');
 
-  // Check graph_edges preserved with integer FKs and opaque check_ref
-  const edge = migratedDb.prepare(`SELECT * FROM graph_edges`).get();
-  assert.ok(edge);
-  assert.equal(typeof edge.id, "number");
-  assert.equal(edge.check_ref, "chk-seed-1");
+  // Verify graph_edges:
+  // (a) reversed edge stored with node_a < node_b
+  const revEdge = migratedDb.prepare(`
+    SELECT ge.* FROM graph_edges ge
+    JOIN graph_nodes n1 ON ge.node_a = n1.id
+    JOIN graph_nodes n2 ON ge.node_b = n2.id
+    WHERE n1.value = 'scammer.example' AND n2.value = 'scammer@okaxis'
+  `).get();
+  assert.ok(revEdge, "Reversed edge must be stored");
+  assert.ok(revEdge.node_a < revEdge.node_b, "node_a must be strictly less than node_b");
 
-  // Check feedback preserved with verdict 'right'
-  const fb = migratedDb.prepare(`SELECT * FROM feedback`).get();
-  assert.ok(fb);
-  assert.equal(typeof fb.id, "number");
-  assert.equal(fb.verdict, "right");
-  assert.equal(fb.comment, "Great detection");
+  // (b) self-loop edge is absent
+  const selfLoops = migratedDb.prepare(`SELECT * FROM graph_edges WHERE node_a = node_b`).all();
+  assert.equal(selfLoops.length, 0, "Self-loop edge must be absent");
+
+  // (c) duplicates collapsed: exactly 1 edge between node-1 and node-3 with check_ref 'chk-seed-2'
+  const dupEdges = migratedDb.prepare(`
+    SELECT ge.* FROM graph_edges ge
+    JOIN graph_nodes n1 ON ge.node_a = n1.id
+    JOIN graph_nodes n2 ON ge.node_b = n2.id
+    WHERE (n1.value = 'scammer.example' AND n2.value = '+919876543210')
+       OR (n1.value = '+919876543210' AND n2.value = 'scammer.example')
+  `).all();
+  assert.equal(dupEdges.length, 1, "Duplicate edges must be collapsed into exactly 1");
+
+  // (d) NULL check_ref is 'legacy'
+  const nullRefEdge = migratedDb.prepare(`
+    SELECT ge.* FROM graph_edges ge
+    JOIN graph_nodes n1 ON ge.node_a = n1.id
+    JOIN graph_nodes n2 ON ge.node_b = n2.id
+    WHERE (n1.value = 'scammer@okaxis' AND n2.value = '+919876543210')
+       OR (n1.value = '+919876543210' AND n2.value = 'scammer@okaxis')
+  `).get();
+  assert.ok(nullRefEdge);
+  assert.equal(nullRefEdge.check_ref, 'legacy', "NULL check_ref must become 'legacy'");
+
+  // Verify feedback mapping:
+  // - 6 valid verdicts copied: wrong, unhelpful, inaccurate -> 'wrong'; right, helpful, accurate -> 'right'
+  // - 1 feedback for deleted non-uuid check survived with check_id NULL -> 'right'
+  // - 1 unknown verdict excluded
+  const feedbackList = migratedDb.prepare(`SELECT * FROM feedback`).all();
+  const unknownFb = feedbackList.find((f) => f.comment === 'Should be excluded');
+  assert.equal(unknownFb, undefined, "Unknown feedback verdict must be excluded");
+
+  const wrongFb = feedbackList.find((f) => f.comment === 'Marked wrong');
+  assert.equal(wrongFb.verdict, 'wrong');
+
+  const unhelpfulFb = feedbackList.find((f) => f.comment === 'Marked unhelpful');
+  assert.equal(unhelpfulFb.verdict, 'wrong');
+
+  const inaccurateFb = feedbackList.find((f) => f.comment === 'Marked inaccurate');
+  assert.equal(inaccurateFb.verdict, 'wrong');
+
+  const rightFb = feedbackList.find((f) => f.comment === 'Marked right');
+  assert.equal(rightFb.verdict, 'right');
+
+  const helpfulFb = feedbackList.find((f) => f.comment === 'Marked helpful');
+  assert.equal(helpfulFb.verdict, 'right');
+
+  const accurateFb = feedbackList.find((f) => f.comment === 'Marked accurate');
+  assert.equal(accurateFb.verdict, 'right');
+
+  // Verify non-UUID check and its children are gone
+  const nonUuidCheck = migratedDb.prepare(`SELECT * FROM checks WHERE id = 'non-uuid-check-123'`).get();
+  assert.equal(nonUuidCheck, undefined, "Non-UUID check must be deleted");
+
+  const nonUuidInputs = migratedDb.prepare(`SELECT * FROM check_inputs WHERE check_id = 'non-uuid-check-123'`).all();
+  assert.equal(nonUuidInputs.length, 0, "Non-UUID check inputs must be cascaded");
+
+  const nonUuidEntities = migratedDb.prepare(`SELECT * FROM entities WHERE check_id = 'non-uuid-check-123'`).all();
+  assert.equal(nonUuidEntities.length, 0, "Non-UUID entities must be cascaded");
+
+  const nonUuidResults = migratedDb.prepare(`SELECT * FROM agent_results WHERE check_id = 'non-uuid-check-123'`).all();
+  assert.equal(nonUuidResults.length, 0, "Non-UUID agent_results must be cascaded");
+
+  const nonUuidReports = migratedDb.prepare(`SELECT * FROM reports WHERE check_id = 'non-uuid-check-123'`).all();
+  assert.equal(nonUuidReports.length, 0, "Non-UUID reports must be cascaded");
+
+  // Verify feedback for non-UUID check survives with check_id NULL
+  const nonUuidFb = feedbackList.find((f) => f.comment === 'Feedback on non-uuid check');
+  assert.ok(nonUuidFb, "Feedback on deleted non-UUID check must survive");
+  assert.equal(nonUuidFb.check_id, null, "check_id of surviving feedback must be NULL");
+  assert.equal(nonUuidFb.verdict, 'right');
+
+  // PRAGMA foreign_key_check returns nothing
+  const fkCheck = migratedDb.prepare("PRAGMA foreign_key_check").all();
+  assert.deepEqual(fkCheck, [], "PRAGMA foreign_key_check must return empty array");
 
   // Check cache preserved with epoch integer fetched_at
   const cacheRow = migratedDb.prepare(`SELECT * FROM lookup_cache WHERE key = 'cache-1'`).get();
@@ -218,6 +359,9 @@ test("Database Migrations: L0 seed data preserves graph, feedback, and cache acr
   runMigrations(migratedDb);
   const versionsAgain = migratedDb.prepare(`SELECT version FROM schema_migrations ORDER BY version`).all();
   assert.deepEqual(versionsAgain.map((v) => v.version), [1, 2]);
+
+  const fkCheckAgain = migratedDb.prepare("PRAGMA foreign_key_check").all();
+  assert.deepEqual(fkCheckAgain, [], "PRAGMA foreign_key_check after rerun must return empty array");
 
   migratedDb.close();
 });
