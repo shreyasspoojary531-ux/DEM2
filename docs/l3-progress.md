@@ -16,3 +16,8 @@
 | **P1.5** | `lib/caseFile.js`: markdown rendering shows classifier probability line only | Complete | `lib/caseFile.js` (`renderMarkdown`), verified in `tests/repositories.test.js` |
 | **P1.6** | ScoreResult schema and fixtures in `lib/contracts/score-result.js` and `lib/contracts/fixtures/`: 1 valid fixture and invalid fixtures (bad level, score 101, negative points) | Complete | `lib/contracts/score-result.js`, `lib/contracts/fixtures/valid/valid-fixtures.js`, `lib/contracts/fixtures/invalid/invalid-fixtures.js` |
 | **P1.7** | Tests added and passing (specific names required in prompt) | Complete | `npm test` (119 passing tests, including all 7 required named tests) |
+| **P2.1** | Config in `lib/scoring/config.js`: 29 registry flag weights, groups, hardRules, thresholds 25/60, externalEvidenceAgents, deeply frozen and schema validated | Complete | `lib/scoring/config.js` |
+| **P2.2** | Config tests in `tests/scoring-config.test.js`: 6 named unit tests passing | Complete | `tests/scoring-config.test.js` |
+| **P3.1** | Pure scoring engine in `lib/scoring/score.js`: `scoreCase(snapshot, config = defaultConfig)`, pure code, zero matches for `60` literal, zero impure tokens | Complete | `lib/scoring/score.js` |
+| **P3.2** | Exhaustive scoring test suite in `tests/scoring.test.js`: all 17 named tests implemented and passing | Complete | `tests/scoring.test.js` (17 tests passing) |
+| **P3.3** | Gate checks: offline tests pass (142/142), lint clean, build clean, scope check clean | Complete | `npm test`, `npm run lint`, `npm run build` |
