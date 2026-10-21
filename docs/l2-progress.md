@@ -30,4 +30,9 @@
 | **4.6** | Offline unit tests `tests/tools-search.test.js` | Complete | `tests/tools-search.test.js` (25 tests pass offline for search budget, auth/rate limits, dork sanitization, URLhaus feed lookup, and urlscan search) |
 | **5.1** | Scam graph repository wrapper `lib/graph.js`: upsertNode, link, lookup (GraphMatch shape), recordReport (strictly high risk, consent === true, atomic pairwise linking) | Complete | `lib/graph.js` |
 | **5.2** | Curated seed data `lib/data/seed-graph.json` and idempotent seeding script `scripts/seedGraph.js` | Complete | `lib/data/seed-graph.json`, `scripts/seedGraph.js` (run 1: 3 seeded, 0 skipped; run 2: 0 seeded, 3 skipped) |
-| **5.3** | Offline unit tests `tests/graph.test.js` | Complete | `tests/graph.test.js` (6 tests pass offline covering normalization, linking, lookups, write policy refusals, and idempotency) |
+| **6.1** | Classifier service `services/classifier/`: FastAPI endpoint `POST /classify` and `GET /health` | Complete | `services/classifier/app.py` |
+| **6.2** | Classifier training `services/classifier/train.py` & synthetic dataset `services/classifier/data/dataset.csv`: TF-IDF word n-grams (1, 2) + LogisticRegression | Complete | `services/classifier/train.py`, `services/classifier/data/dataset.csv` (produces `model.joblib`, `metrics.json` with F1: 1.00) |
+| **6.3** | Pytest test suite `services/classifier/tests/test_classifier.py`: health, classification shape, probability bounds, topTerms extraction | Complete | `services/classifier/tests/test_classifier.py` (4/4 tests pass) |
+| **6.4** | Classifier Node.js client `lib/classifier.js`: 3s timeout, ToolResult contract, ClassifierResult validation, `logToolExecution` | Complete | `lib/classifier.js` |
+| **6.5** | Offline unit tests `tests/classifier.test.js`: client contract, unreachable service, invalid payloads, timeouts | Complete | `tests/classifier.test.js` (6 tests pass offline) |
+| **6.6** | Live diagnostic script `scripts/classifier-live.js` | Complete | `scripts/classifier-live.js` |
