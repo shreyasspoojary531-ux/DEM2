@@ -253,6 +253,7 @@ type AgentResult = {
 - When `status` is `"skipped"` or `"could_not_check"`: `flags`, `verified`, `newEntities`, `processedEntities`, `unchecked`, and `manualChecks` must all be empty arrays `[]`, and `classifierResult` must be absent.
 - `classifierResult` is allowed ONLY when `agent === "classifier_client"` AND `status === "ok"`. For any other agent and for non-ok statuses, it must be absent.
 - Message-text agents (`Message Analyst`, `Classifier client`) run in round 1 only.
+- The classifier_high flag is emitted only when classifier probability is at least 0.80 and at least one top contributing term appears verbatim in the message text as quote evidence (at most 3 terms).
 - In round 2, the coordinator runs and records results only for agents that became newly eligible based on newly discovered entities; it writes no skipped rows for the rest.
 - For scoring, each `(agent, round)` result with status `ok` or `could_not_check` counts once toward eligibility; skipped results are not counted.
 - **Agent Behavior Rules (R1–R6):**

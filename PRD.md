@@ -197,6 +197,12 @@ Owns the case file. Runs extraction, then rounds: it evaluates which agents can 
 - **Checks:** scam-report search on each identifier, graph lookup for earlier reports, phone validation and classification (libphonenumber), consistency checks (for example a government scheme asking for payment to a personal-looking ID).
 - **Phone numbers:** never traced. Used only for validation, report search and graph matching.
 
+### 8.7 Classifier Client
+
+- **Input:** conversation text.
+- **Role:** calls the ML classifier microservice in round 1; on success attaches `classifierResult` to the agent result for scoring.
+- **Rule:** The classifier_high flag is emitted only when classifier probability is at least 0.80 and at least one top contributing term appears verbatim in the message text as quote evidence (at most 3 terms).
+
 ## 9. ML classifier
 
 - **Task:** classify message text as suspicious or benign (`label: "suspicious" | "benign"`), with a probability (P(scam), a float between 0.0 and 1.0), top contributing terms as a string list (`topTerms: string[]`), and an optional informational scam classification (`scamType?: string`, not used by scoring).

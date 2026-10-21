@@ -379,6 +379,7 @@ Contract shared by all agents:
 When `status` is not `"ok"`: `flags`, `verified`, `newEntities`, `processedEntities`, `unchecked`, and `manualChecks` must all be empty, and `classifierResult` must be absent.
 `classifierResult` is allowed ONLY when `agent` is `"classifier_client"` AND `status` is `"ok"`. It must be absent for every other agent and for non-ok status.
 Message-text agents (Message Analyst, Classifier client) run in round 1 only.
+The classifier_high flag is emitted only when classifier probability is at least 0.80 and at least one top contributing term appears verbatim in the message text as quote evidence (at most 3 terms).
 
 Registry: `lib/agents/index.js` exports a list of `{ name, canRun(snapshot), run(snapshot, deps) }`. `canRun` is a cheap deterministic rule (section 3.5); `run` returns an AgentResult and never writes to the database. Adding an agent means adding one file and one registry line.
 
