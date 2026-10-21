@@ -27,6 +27,7 @@ import {
   purgeCache,
 } from "../lib/db/index.js";
 import { cacheSet } from "../lib/cache.js";
+import { getCaseFile, renderMarkdown } from "../lib/caseFile.js";
 
 const TEST_DB = "./data/test_db_repositories.db";
 const TEST_UPLOADS = "./test_uploads";
@@ -556,4 +557,48 @@ test("Repositories: purgeCache deletes expired entries from lookup_cache", () =>
   const rowValid = db.prepare(`SELECT * FROM lookup_cache WHERE key = 'valid_key'`).get();
   assert.equal(rowExpired, undefined);
   assert.ok(rowValid);
+});
+
+test("round trip through the repository (save, assemble snapshot, identical classifierResult)", () => {
+  const db = resetDb();
+  const check = createCheck({}, db);
+  db.prepare("UPDATE checks SET current_round = 1 WHERE id = ?").run(check.id);
+
+  const classifierResultData = {
+    probability: 0.94,
+    label: "suspicious",
+    topTerms: ["fee", "deposit"],
+    scamType: "scholarship_scam",
+  };
+
+  const agentResult = {
+    agent: "classifier_client",
+    round: 1,
+    kind: "check",
+    status: "ok",
+    flags: [],
+    verified: [],
+    newEntities: [],
+    processedEntities: [],
+    unchecked: [],
+    manualChecks: [],
+    notes: "ML classification completed",
+    durationMs: 85,
+    classifierResult: classifierResultData,
+  };
+
+  const saved = saveAgentResult(check.id, agentResult, db);
+  assert.equal(saved.agent, "classifier_client");
+  assert.deepEqual(saved.classifierResult, classifierResultData);
+
+  // Assemble snapshot via getCaseFile
+  const caseFile = getCaseFile(check.id, db);
+  const foundFinding = caseFile.findings.find((f) => f.agent === "classifier_client");
+  assert.ok(foundFinding, "classifier_client finding must be present in snapshot");
+  assert.deepEqual(foundFinding.classifierResult, classifierResultData);
+
+  // Markdown rendering check (shows classifier probability line only)
+  const md = renderMarkdown(caseFile);
+  assert.ok(md.includes("- **Classifier Probability:** 0.94"), "Markdown must include classifier probability line");
+  assert.equal(md.includes("scholarship_scam"), false, "Markdown must not include scamType or extra fields");
 });

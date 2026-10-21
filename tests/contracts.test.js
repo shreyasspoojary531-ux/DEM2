@@ -388,3 +388,112 @@ test("Scenarios: Ambiguous Thin Evidence (Scenario C) validates against CaseFile
   // 5. Test L5 quote rule & eligibility
   verifyQuotesUnderL5Rule(caseFile);
 });
+
+test("classifierResult accepted for classifier_client ok", () => {
+  const result = {
+    checkId: "11111111-1111-4111-8111-111111111111",
+    agent: "classifier_client",
+    kind: "check",
+    round: 1,
+    status: "ok",
+    flags: [],
+    verified: [],
+    newEntities: [],
+    processedEntities: [],
+    unchecked: [],
+    manualChecks: [],
+    durationMs: 42,
+    classifierResult: {
+      probability: 0.85,
+      label: "suspicious",
+      topTerms: ["fee", "deposit"],
+      scamType: "scholarship_scam",
+    },
+  };
+  const parsed = AgentResultSchema.safeParse(result);
+  assert.equal(parsed.success, true);
+  assert.equal(parsed.data.classifierResult.probability, 0.85);
+  assert.equal(parsed.data.classifierResult.label, "suspicious");
+});
+
+test("rejected for message_analyst", () => {
+  const result = {
+    checkId: "11111111-1111-4111-8111-111111111111",
+    agent: "message_analyst",
+    kind: "agent",
+    round: 1,
+    status: "ok",
+    flags: [],
+    verified: [],
+    newEntities: [],
+    processedEntities: [],
+    unchecked: [],
+    manualChecks: [],
+    durationMs: 42,
+    classifierResult: {
+      probability: 0.85,
+      label: "suspicious",
+      topTerms: ["fee"],
+    },
+  };
+  const parsed = AgentResultSchema.safeParse(result);
+  assert.equal(parsed.success, false);
+  const msgs = parsed.error.issues.map((i) => i.message).join(" | ");
+  assert.match(msgs, /classifierResult is allowed ONLY when agent is 'classifier_client'/);
+});
+
+test("rejected for classifier_client could_not_check", () => {
+  const result = {
+    checkId: "11111111-1111-4111-8111-111111111111",
+    agent: "classifier_client",
+    kind: "check",
+    round: 1,
+    status: "could_not_check",
+    reason: "Upstream timeout",
+    flags: [],
+    verified: [],
+    newEntities: [],
+    processedEntities: [],
+    unchecked: [],
+    manualChecks: [],
+    durationMs: 42,
+    classifierResult: {
+      probability: 0.85,
+      label: "suspicious",
+      topTerms: ["fee"],
+    },
+  };
+  const parsed = AgentResultSchema.safeParse(result);
+  assert.equal(parsed.success, false);
+  const msgs = parsed.error.issues.map((i) => i.message).join(" | ");
+  assert.match(msgs, /classifierResult is allowed ONLY when status is 'ok'/);
+});
+
+test("probability 1.2 rejected", () => {
+  const parsed = ClassifierResultSchema.safeParse({
+    probability: 1.2,
+    label: "suspicious",
+    topTerms: ["scam"],
+  });
+  assert.equal(parsed.success, false);
+  const msgs = parsed.error.issues.map((i) => i.message).join(" | ");
+  assert.match(msgs, /Probability must be <= 1/);
+});
+
+test("ScoreResult valid fixture passes and each invalid fixture is rejected", () => {
+  const validFixturesList = validFixtures.filter((f) => f.contract === "ScoreResult");
+  assert.ok(validFixturesList.length > 0, "Must have ScoreResult valid fixtures");
+  for (const vf of validFixturesList) {
+    const parseRes = ScoreResultSchema.safeParse(vf.data);
+    assert.equal(parseRes.success, true, `ScoreResult valid fixture '${vf.name}' failed: ${JSON.stringify(parseRes.error?.issues)}`);
+  }
+
+  const invalidFixturesList = invalidFixtures.filter((f) => f.contract === "ScoreResult");
+  assert.ok(invalidFixturesList.length >= 3, "Must have at least 3 invalid ScoreResult fixtures");
+  for (const inv of invalidFixturesList) {
+    const parseRes = ScoreResultSchema.safeParse(inv.data);
+    assert.equal(parseRes.success, false, `ScoreResult invalid fixture '${inv.name}' unexpectedly passed`);
+    const combinedErrors = parseRes.error.issues.map((i) => i.message).join(" | ");
+    assert.match(combinedErrors, inv.expectedError, `ScoreResult invalid fixture '${inv.name}' error mismatch: ${combinedErrors}`);
+  }
+});

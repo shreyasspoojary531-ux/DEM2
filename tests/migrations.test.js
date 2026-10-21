@@ -4,7 +4,9 @@ import fs from "node:fs";
 import Database from "better-sqlite3";
 
 import { runMigrations, MIGRATIONS } from "../lib/db/migrations/index.js";
-import { up as upL0 } from "../lib/db/migrations/001_initial_l0_schema.js";
+import { up as upL0, name as name001 } from "../lib/db/migrations/001_initial_l0_schema.js";
+import { up as upL1, name as name002 } from "../lib/db/migrations/002_target_l1_schema.js";
+import { up as up003, name as name003 } from "../lib/db/migrations/003_add_classifier_result_to_agent_results.js";
 import { getDb } from "../lib/db/index.js";
 import {
   CHECK_STATUSES,
@@ -253,7 +255,7 @@ test("Database Migrations: L0 seed data preserves graph, feedback, and cache acr
 
   // Check version
   const versions = migratedDb.prepare(`SELECT version FROM schema_migrations ORDER BY version`).all();
-  assert.deepEqual(versions.map((v) => v.version), [1, 2]);
+  assert.deepEqual(versions.map((v) => v.version), [1, 2, 3]);
 
   // Check graph_nodes preserved and last_seen populated
   const node = migratedDb.prepare(`SELECT * FROM graph_nodes WHERE value = 'scammer.example'`).get();
@@ -358,10 +360,81 @@ test("Database Migrations: L0 seed data preserves graph, feedback, and cache acr
   // 3. Test idempotency: running migrations again changes nothing
   runMigrations(migratedDb);
   const versionsAgain = migratedDb.prepare(`SELECT version FROM schema_migrations ORDER BY version`).all();
-  assert.deepEqual(versionsAgain.map((v) => v.version), [1, 2]);
+  assert.deepEqual(versionsAgain.map((v) => v.version), [1, 2, 3]);
 
   const fkCheckAgain = migratedDb.prepare("PRAGMA foreign_key_check").all();
   assert.deepEqual(fkCheckAgain, [], "PRAGMA foreign_key_check after rerun must return empty array");
 
   migratedDb.close();
+});
+
+test("migration 003 applies on a DB already at migration 002 containing rows", () => {
+  const TEST_003_DB = "./data/test_migration_003.db";
+  if (fs.existsSync(TEST_003_DB)) fs.unlinkSync(TEST_003_DB);
+
+  // 1. Manually setup DB with migrations 1 and 2 applied
+  const db = new Database(TEST_003_DB);
+  db.pragma("journal_mode = WAL");
+  db.pragma("foreign_keys = ON");
+
+  db.exec(`
+    CREATE TABLE schema_migrations (
+      version INTEGER PRIMARY KEY,
+      name TEXT NOT NULL,
+      applied_at TEXT NOT NULL
+    );
+  `);
+
+  upL0(db);
+  db.prepare(`INSERT INTO schema_migrations (version, name, applied_at) VALUES (1, ?, datetime('now'))`).run(name001);
+  upL1(db);
+  db.prepare(`INSERT INTO schema_migrations (version, name, applied_at) VALUES (2, ?, datetime('now'))`).run(name002);
+
+  // Verify at version 2
+  const versionsAt2 = db.prepare(`SELECT version FROM schema_migrations ORDER BY version`).all();
+  assert.deepEqual(versionsAt2.map((r) => r.version), [1, 2]);
+
+  // Insert a valid check and agent result row in migration 002 schema
+  db.prepare(`
+    INSERT INTO checks (id, status, language, created_at, updated_at, expires_at)
+    VALUES ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'created', 'en', datetime('now'), datetime('now'), datetime('now', '+1 day'))
+  `).run();
+
+  db.prepare(`
+    INSERT INTO agent_results (check_id, agent, round, kind, status, duration_ms)
+    VALUES ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'message_analyst', 1, 'agent', 'ok', 100)
+  `).run();
+
+  // Verify table does not have classifier_result_json column yet
+  const colInfoBefore = db.prepare(`PRAGMA table_info(agent_results)`).all();
+  assert.equal(colInfoBefore.some((c) => c.name === "classifier_result_json"), false);
+
+  // 2. Run runMigrations (which applies 003)
+  runMigrations(db);
+
+  // 3. Verify schema_migrations now has version 3
+  const versionsAt3 = db.prepare(`SELECT version FROM schema_migrations ORDER BY version`).all();
+  assert.deepEqual(versionsAt3.map((r) => r.version), [1, 2, 3]);
+
+  // 4. Verify classifier_result_json column exists and existing row has NULL
+  const colInfoAfter = db.prepare(`PRAGMA table_info(agent_results)`).all();
+  assert.ok(colInfoAfter.some((c) => c.name === "classifier_result_json"));
+
+  const existingRow = db.prepare(`SELECT * FROM agent_results WHERE check_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'`).get();
+  assert.equal(existingRow.classifier_result_json, null);
+
+  // 5. Insert new row with classifier_result_json and verify
+  db.prepare(`
+    INSERT INTO agent_results (check_id, agent, round, kind, status, duration_ms, classifier_result_json)
+    VALUES ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'classifier_client', 1, 'check', 'ok', 50, '{"probability":0.9,"label":"suspicious","topTerms":[]}')
+  `).run();
+
+  const newRow = db.prepare(`SELECT * FROM agent_results WHERE agent = 'classifier_client'`).get();
+  assert.equal(newRow.classifier_result_json, '{"probability":0.9,"label":"suspicious","topTerms":[]}');
+
+  // Verify foreign keys and pragmas are intact
+  const fkCheck = db.prepare("PRAGMA foreign_key_check").all();
+  assert.deepEqual(fkCheck, []);
+
+  db.close();
 });
