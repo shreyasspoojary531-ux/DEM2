@@ -22,3 +22,9 @@
 | **3.4** | Payment facts `lib/tools/payments.js`: upiFacts, emailFacts, phoneFacts (libphonenumber-js) | Complete | `lib/tools/payments.js` |
 | **3.5** | Offline unit tests in `tests/tools-domain.test.js` | Complete | `tests/tools-domain.test.js` (14 tests pass offline including RDAP 429/timeout/non-RDAP, SSL expired/mismatch/self-signed, Wayback 429/timeout/empty body/never archived, caching failure recovery, lookalike match/negatives) |
 | **3.6** | Live script `scripts/tools-live.js` testing real external APIs | Complete | `scripts/tools-live.js` (fresh temp DB, cached flag, unarchived domain check, rdapLookup, dnsRecords, sslInfo, waybackFirstSeen) |
+| **4.1** | Search tool `lib/tools/search.js`: Serper provider adapter, gl=in/hl=en, query budget enforcement, 6h cache TTL | Complete | `lib/tools/search.js` |
+| **4.2** | Search dorks `lib/tools/dorks.js`: pure query builders with sanitization (scam, reddit, trustpilot, complaints, minus-site, quoted phrase, upi, gov.in, PIB fact check) | Complete | `lib/tools/dorks.js` |
+| **4.3** | URLhaus tool `lib/tools/urlhaus.js`: abuse.ch lookup, Auth-Key header, 1h cache TTL, listed/unlisted, strict safety invariant (unlisted never described as safe) | Complete | `lib/tools/urlhaus.js` |
+| **4.4** | URLhaus diagnostic script `scripts/diagnose-urlhaus.js`: single test lookup, Auth-Key present yes/no, safe error reporting | Complete | `scripts/diagnose-urlhaus.js` (Auth-Key present: yes, HTTP 403 / unknown_auth_key cleanly diagnosed) |
+| **4.5** | urlscan tool `lib/tools/urlscan.js`: public search (/api/v1/search/), no submission, 1h cache TTL, empty result never described as safe | Complete | `lib/tools/urlscan.js` |
+| **4.6** | Offline unit tests `tests/tools-search.test.js` | Complete | `tests/tools-search.test.js` (25 tests pass offline for search budget, auth/rate limits, dork sanitization, URLhaus feed lookup, and urlscan search) |
