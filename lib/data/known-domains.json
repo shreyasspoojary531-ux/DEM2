@@ -1,0 +1,142 @@
+[
+  {
+    "domain": "ugc.ac.in",
+    "name": "University Grants Commission",
+    "category": "education_regulator",
+    "country": "IN",
+    "notes": "Higher education regulatory body in India"
+  },
+  {
+    "domain": "aicte-india.org",
+    "name": "All India Council for Technical Education",
+    "category": "education_regulator",
+    "country": "IN",
+    "notes": "Statutory body and national-level council for technical education"
+  },
+  {
+    "domain": "scholarships.gov.in",
+    "name": "National Scholarship Portal",
+    "category": "scholarship_portal",
+    "country": "IN",
+    "notes": "Government of India national scholarship portal"
+  },
+  {
+    "domain": "internship.aicte-india.org",
+    "name": "AICTE Internship Enterprise Portal",
+    "category": "internship_portal",
+    "country": "IN",
+    "notes": "Official AICTE internship portal for college students"
+  },
+  {
+    "domain": "mhrd.gov.in",
+    "name": "Ministry of Education (formerly MHRD)",
+    "category": "government_ministry",
+    "country": "IN",
+    "notes": "Central government education ministry"
+  },
+  {
+    "domain": "education.gov.in",
+    "name": "Ministry of Education",
+    "category": "government_ministry",
+    "country": "IN",
+    "notes": "Official portal of the Ministry of Education, India"
+  },
+  {
+    "domain": "nta.ac.in",
+    "name": "National Testing Agency",
+    "category": "examination_authority",
+    "country": "IN",
+    "notes": "Indian premier testing organisation"
+  },
+  {
+    "domain": "buddy4study.com",
+    "name": "Buddy4Study",
+    "category": "scholarship_platform",
+    "country": "IN",
+    "notes": "Prominent private scholarship aggregation platform in India"
+  },
+  {
+    "domain": "internshala.com",
+    "name": "Internshala",
+    "category": "internship_platform",
+    "country": "IN",
+    "notes": "Major student internship and training platform in India"
+  },
+  {
+    "domain": "naukri.com",
+    "name": "Naukri",
+    "category": "job_portal",
+    "country": "IN",
+    "notes": "Indian employment and job search website"
+  },
+  {
+    "domain": "unstop.com",
+    "name": "Unstop",
+    "category": "competition_platform",
+    "country": "IN",
+    "notes": "Platform for college students competitions, hackathons, and hiring challenges"
+  },
+  {
+    "domain": "iitb.ac.in",
+    "name": "IIT Bombay",
+    "category": "premier_institute",
+    "country": "IN",
+    "notes": "Indian Institute of Technology Bombay"
+  },
+  {
+    "domain": "iitd.ac.in",
+    "name": "IIT Delhi",
+    "category": "premier_institute",
+    "country": "IN",
+    "notes": "Indian Institute of Technology Delhi"
+  },
+  {
+    "domain": "iitm.ac.in",
+    "name": "IIT Madras",
+    "category": "premier_institute",
+    "country": "IN",
+    "notes": "Indian Institute of Technology Madras"
+  },
+  {
+    "domain": "tcs.com",
+    "name": "Tata Consultancy Services",
+    "category": "corporate_recruiter",
+    "country": "IN",
+    "notes": "Global IT services and consulting enterprise"
+  },
+  {
+    "domain": "infosys.com",
+    "name": "Infosys",
+    "category": "corporate_recruiter",
+    "country": "IN",
+    "notes": "Global digital services and consulting enterprise"
+  },
+  {
+    "domain": "wipro.com",
+    "name": "Wipro",
+    "category": "corporate_recruiter",
+    "country": "IN",
+    "notes": "Global information technology and business consulting firm"
+  },
+  {
+    "domain": "google.com",
+    "name": "Google",
+    "category": "tech_company",
+    "country": "US",
+    "notes": "Global technology company"
+  },
+  {
+    "domain": "microsoft.com",
+    "name": "Microsoft",
+    "category": "tech_company",
+    "country": "US",
+    "notes": "Global technology company"
+  },
+  {
+    "domain": "amazon.com",
+    "name": "Amazon",
+    "category": "tech_company",
+    "country": "US",
+    "notes": "Global commerce and cloud enterprise"
+  }
+]

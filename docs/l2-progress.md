@@ -16,3 +16,9 @@
 | **2.2** | SSRF guard `lib/tools/ssrf.js`: assertPublicUrl, ipaddr.js, IPv4/IPv6, hex/octal/decimal unwrap, metadata | Complete | `lib/tools/ssrf.js` |
 | **2.3** | Web page fetcher `lib/tools/fetchPage.js`: size limit (1MB), redirects (max 3), cheerio text/links extraction | Complete | `lib/tools/fetchPage.js` |
 | **2.4** | Offline unit tests `tests/tools-fetch.test.js`: private IP blocking, DNS rebinding prevention, timeouts | Complete | `tests/tools-fetch.test.js` (11 tests pass offline) |
+| **3.1** | Domain tool `lib/tools/domain.js`: isGovIn pure helper, rdapLookup (RFC 9083), dnsRecords, sslInfo, waybackFirstSeen | Complete | `lib/tools/domain.js` |
+| **3.2** | Lookalike tool `lib/tools/lookalike.js`: homoglyphs, visual skeleton, edit distance, brand affixes, TLD spoofing | Complete | `lib/tools/lookalike.js` |
+| **3.3** | Curated data: `known-domains.json`, `upi-handles.json`, `free-email-domains.json` | Complete | `lib/data/*.json` |
+| **3.4** | Payment facts `lib/tools/payments.js`: upiFacts, emailFacts, phoneFacts (libphonenumber-js) | Complete | `lib/tools/payments.js` |
+| **3.5** | Offline unit tests in `tests/tools-domain.test.js` (10 tests pass offline) | Complete | `tests/tools-domain.test.js` |
+| **3.6** | Live script `scripts/tools-live.js` testing real external APIs | Complete | `scripts/tools-live.js` (rdapLookup, dnsRecords, sslInfo, waybackFirstSeen) |

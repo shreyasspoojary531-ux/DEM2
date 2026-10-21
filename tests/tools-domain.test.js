@@ -1,0 +1,279 @@
+/**
+ * tests/tools-domain.test.js
+ *
+ * Comprehensive offline unit tests for domain intelligence, lookalike detection,
+ * payments fact extraction, and caching.
+ * Stubs global fetch and uses mock modules. NO network access.
+ */
+
+import test from "node:test";
+import assert from "node:assert/strict";
+import { isGovIn, rdapLookup, dnsRecords, sslInfo, waybackFirstSeen } from "../lib/tools/domain.js";
+import { checkDomainLookalike, levenshteinDistance, visualSkeleton } from "../lib/tools/lookalike.js";
+import { upiFacts, emailFacts, phoneFacts } from "../lib/tools/payments.js";
+import { getDb } from "../lib/db/index.js";
+
+// Ensure global fetch is never called during tests
+globalThis.fetch = () => {
+  throw new Error("Network access forbidden in offline tests: global.fetch was called!");
+};
+
+test("domain - isGovIn correctly identifies authentic Indian government domains", () => {
+  assert.equal(isGovIn("scholarships.gov.in"), true);
+  assert.equal(isGovIn("mhrd.gov.in"), true);
+  assert.equal(isGovIn("nta.nic.in"), true);
+  assert.equal(isGovIn("sub.portal.gov.in"), true);
+
+  // Fake or non-gov
+  assert.equal(isGovIn("gov.in.fake-portal.com"), false);
+  assert.equal(isGovIn("scholarship-gov.in"), false);
+  assert.equal(isGovIn("ugc.ac.in"), false);
+  assert.equal(isGovIn("example.com"), false);
+  assert.equal(isGovIn(""), false);
+});
+
+test("domain - rdapLookup parses RFC 9083 registration date, registrar, age, and caches result", async () => {
+  const db = getDb(":memory:");
+
+  let fetchCount = 0;
+  const mockFetch = async (url) => {
+    fetchCount++;
+    assert.ok(url.includes("example.com"));
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        events: [
+          { eventAction: "registration", eventDate: "1995-08-14T04:00:00Z" },
+          { eventAction: "expiration", eventDate: "2030-08-13T04:00:00Z" },
+        ],
+        entities: [
+          {
+            roles: ["registrar"],
+            vcardArray: ["vcard", [["fn", {}, "text", "RESERVED-Internet Assigned Numbers Authority"]]],
+          },
+        ],
+        status: ["client transfer prohibited"],
+      }),
+    };
+  };
+
+  // First call: executes fetch
+  const res1 = await rdapLookup("example.com", { fetchFn: mockFetch, db });
+  assert.equal(res1.ok, true);
+  assert.equal(res1.data.found, true);
+  assert.equal(res1.data.domain, "example.com");
+  assert.equal(res1.data.registrationDate, "1995-08-14T04:00:00Z");
+  assert.ok(res1.data.ageDays > 10000);
+  assert.equal(res1.data.registrar, "RESERVED-Internet Assigned Numbers Authority");
+  assert.equal(res1.cached, false);
+  assert.equal(fetchCount, 1);
+
+  // Second call: served from lookup_cache
+  const res2 = await rdapLookup("example.com", { fetchFn: mockFetch, db });
+  assert.equal(res2.ok, true);
+  assert.equal(res2.cached, true);
+  assert.equal(res2.data.registrationDate, "1995-08-14T04:00:00Z");
+  assert.equal(fetchCount, 1); // No new network call
+});
+
+test("domain - rdapLookup handles 404 domain not found cleanly", async () => {
+  const mockFetch = async () => ({
+    ok: false,
+    status: 404,
+  });
+
+  const res = await rdapLookup("nonexistent-domain-12345.com", { fetchFn: mockFetch });
+  assert.equal(res.ok, true);
+  assert.equal(res.data.found, false);
+  assert.equal(res.data.registrationDate, null);
+  assert.equal(res.data.ageDays, null);
+});
+
+test("domain - dnsRecords queries DNS records and caches result", async () => {
+  const db = getDb(":memory:");
+
+  let queryCount = 0;
+  const mockDns = {
+    resolve4: async () => {
+      queryCount++;
+      return ["93.184.216.34"];
+    },
+    resolve6: async () => ["2606:2800:220:1:248:1893:25c8:1946"],
+    resolveMx: async () => [{ priority: 10, exchange: "mail.example.com" }],
+    resolveNs: async () => ["a.iana-servers.net", "b.iana-servers.net"],
+    resolveTxt: async () => [["v=spf1 -all"]],
+  };
+
+  const res1 = await dnsRecords("example.com", { dnsModule: mockDns, db });
+  assert.equal(res1.ok, true);
+  assert.deepEqual(res1.data.a, ["93.184.216.34"]);
+  assert.deepEqual(res1.data.mx, ["10 mail.example.com"]);
+  assert.deepEqual(res1.data.txt, ["v=spf1 -all"]);
+  assert.equal(res1.cached, false);
+  assert.equal(queryCount, 1);
+
+  // Cached call
+  const res2 = await dnsRecords("example.com", { dnsModule: mockDns, db });
+  assert.equal(res2.ok, true);
+  assert.equal(res2.cached, true);
+  assert.equal(queryCount, 1);
+});
+
+test("domain - sslInfo extracts certificate validity, issuer, and days remaining", async () => {
+  const fakeCert = {
+    issuer: { O: "DigiCert Inc", CN: "DigiCert Global G2 TLS RSA SHA256 2020 CA1" },
+    subject: { CN: "example.com" },
+    valid_from: "2024-01-01T00:00:00.000Z",
+    valid_to: "2027-01-01T00:00:00.000Z",
+  };
+
+  const mockTls = {
+    connect: (options, onConnect) => {
+      assert.equal(options.servername, "example.com");
+      const socket = {
+        getPeerCertificate: () => fakeCert,
+        authorized: true,
+        authorizationError: null,
+        end: () => {},
+        on: () => socket,
+      };
+      setImmediate(onConnect);
+      return socket;
+    },
+  };
+
+  const res = await sslInfo("example.com", { pinnedIp: "93.184.216.34", tlsModule: mockTls });
+  assert.equal(res.ok, true);
+  assert.equal(res.data.issuer, "DigiCert Inc");
+  assert.equal(res.data.authorized, true);
+  assert.ok(res.data.daysRemaining > 0);
+});
+
+test("domain - waybackFirstSeen parses CDX snapshot, and no snapshot is a fact not an error", async () => {
+  // Scenario 1: Snapshot exists
+  const mockFetchFound = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => [
+      ["urlkey", "timestamp", "original", "mimetype", "statuscode", "digest", "length"],
+      ["org,example)/", "20020120142510", "http://example.com:80/", "text/html", "200", "DIGEST", "1234"],
+    ],
+  });
+
+  const resFound = await waybackFirstSeen("example.com", { fetchFn: mockFetchFound });
+  assert.equal(resFound.ok, true);
+  assert.equal(resFound.data.found, true);
+  assert.equal(resFound.data.firstSeen, "2002-01-20");
+  assert.ok(resFound.data.evidenceUrl.includes("20020120142510"));
+
+  // Scenario 2: Snapshot does not exist (new/unarchived domain)
+  const mockFetchNotFound = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => [
+      ["urlkey", "timestamp", "original", "mimetype", "statuscode", "digest", "length"],
+    ],
+  });
+
+  const resNotFound = await waybackFirstSeen("brand-new-scam-domain.xyz", { fetchFn: mockFetchNotFound });
+  assert.equal(resNotFound.ok, true);
+  assert.equal(resNotFound.data.found, false);
+  assert.equal(resNotFound.data.firstSeen, null);
+});
+
+test("lookalike - detects homoglyphs, typos, brand affixes, and ignores authentic domains", () => {
+  // Levenshtein & skeleton helpers
+  assert.equal(levenshteinDistance("internshala", "internshala"), 0);
+  assert.equal(levenshteinDistance("internshala", "internshala1"), 1);
+  assert.equal(visualSkeleton("interrnsha1a"), "lntermshala");
+
+  // Homoglyph match: "ugc" vs "ugc" with rn/m
+  const homoglyph = checkDomainLookalike("inte-rnshala.com");
+  assert.equal(homoglyph.isMatch, true);
+  assert.equal(homoglyph.targetDomain, "internshala.com");
+
+  // Suspicious token affix: "iitb-gov.in" targeting "iitb.ac.in"
+  const affix = checkDomainLookalike("iitb-gov.in");
+  assert.equal(affix.isMatch, true);
+  assert.equal(affix.targetDomain, "iitb.ac.in");
+  assert.equal(affix.method, "brand_token_affix");
+
+  // TLD spoofing: "infosys.xyz" targeting "infosys.com"
+  const tldSpoof = checkDomainLookalike("infosys.xyz");
+  assert.equal(tldSpoof.isMatch, true);
+  assert.equal(tldSpoof.targetDomain, "infosys.com");
+  assert.equal(tldSpoof.method, "tld_spoofing");
+
+  // Typo edit distance: "budd4study.com" (missing y) targeting "buddy4study.com"
+  const typo = checkDomainLookalike("budd4study.com");
+  assert.equal(typo.isMatch, true);
+  assert.equal(typo.targetDomain, "buddy4study.com");
+  assert.equal(typo.method, "edit_distance");
+
+  // Exact match must NOT match as lookalike
+  const genuineExact = checkDomainLookalike("aicte-india.org");
+  assert.equal(genuineExact.isMatch, false);
+
+  // Legitimate subdomain must NOT match as lookalike
+  const genuineSub = checkDomainLookalike("internship.aicte-india.org");
+  assert.equal(genuineSub.isMatch, false);
+});
+
+test("payments - upiFacts extracts handle, PSP name, bank, and flags personal phone numbers", () => {
+  const gpay = upiFacts("student.aid@okaxis");
+  assert.equal(gpay.valid, true);
+  assert.equal(gpay.username, "student.aid");
+  assert.equal(gpay.handle, "okaxis");
+  assert.equal(gpay.isKnownPsp, true);
+  assert.equal(gpay.pspName, "Google Pay");
+  assert.equal(gpay.bankName, "Axis Bank");
+  assert.equal(gpay.looksLikePhone, false);
+
+  // Phone number username on PhonePe
+  const phoneUpi = upiFacts("9876543210@ybl");
+  assert.equal(phoneUpi.valid, true);
+  assert.equal(phoneUpi.username, "9876543210");
+  assert.equal(phoneUpi.handle, "ybl");
+  assert.equal(phoneUpi.pspName, "PhonePe");
+  assert.equal(phoneUpi.looksLikePhone, true);
+
+  // Invalid UPI format
+  const invalid = upiFacts("not-a-upi");
+  assert.equal(invalid.valid, false);
+});
+
+test("payments - emailFacts extracts domain, classifies free providers and edu/gov", () => {
+  const free = emailFacts("scholarship.verify@gmail.com");
+  assert.equal(free.valid, true);
+  assert.equal(free.domain, "gmail.com");
+  assert.equal(free.isFreeProvider, true);
+  assert.equal(free.isEduOrGov, false);
+
+  const gov = emailFacts("desk@mhrd.gov.in");
+  assert.equal(gov.valid, true);
+  assert.equal(gov.domain, "mhrd.gov.in");
+  assert.equal(gov.isFreeProvider, false);
+  assert.equal(gov.isEduOrGov, true);
+
+  const edu = emailFacts("dean@iitb.ac.in");
+  assert.equal(edu.valid, true);
+  assert.equal(edu.isFreeProvider, false);
+  assert.equal(edu.isEduOrGov, true);
+
+  const invalid = emailFacts("bad-email");
+  assert.equal(invalid.valid, false);
+});
+
+test("payments - phoneFacts parses E.164 without attempting personal identification", () => {
+  // Valid Indian mobile (+91)
+  const indianMobile = phoneFacts("+919876543210");
+  assert.equal(indianMobile.valid, true);
+  assert.equal(indianMobile.country, "IN");
+  assert.equal(indianMobile.countryCallingCode, "91");
+  assert.equal(indianMobile.nationalNumber, "9876543210");
+
+  // Invalid E.164 (too short or missing plus)
+  const badPhone = phoneFacts("9876543210");
+  assert.equal(badPhone.valid, false);
+});
