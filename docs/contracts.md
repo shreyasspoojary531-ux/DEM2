@@ -246,52 +246,134 @@ type AgentResult = {
   trace?: unknown[]; // Optional execution trace
   notes?: string;
   durationMs: number;
+  classifierResult?: ClassifierResult; // Optional; allowed ONLY when agent is "classifier_client" AND status is "ok"; absent otherwise
 };
 ```
 *Eligibility & Round Execution Rules:*
-- When `status` is `"skipped"` or `"could_not_check"`: `flags`, `verified`, `newEntities`, `processedEntities`, `unchecked`, and `manualChecks` must all be empty arrays `[]`.
+- When `status` is `"skipped"` or `"could_not_check"`: `flags`, `verified`, `newEntities`, `processedEntities`, `unchecked`, and `manualChecks` must all be empty arrays `[]`, and `classifierResult` must be absent.
+- `classifierResult` is allowed ONLY when `agent === "classifier_client"` AND `status === "ok"`. For any other agent and for non-ok statuses, it must be absent.
 - Message-text agents (`Message Analyst`, `Classifier client`) run in round 1 only.
 - In round 2, the coordinator runs and records results only for agents that became newly eligible based on newly discovered entities; it writes no skipped rows for the rest.
 - For scoring, each `(agent, round)` result with status `ok` or `could_not_check` counts once toward eligibility; skipped results are not counted.
 
 ### 3.7 ClassifierResult
-Output from the ML classifier service.
+Output from the ML classifier service (`services/classifier/` and `lib/classifier.js`).
 
 ```typescript
 type ClassifierResult = {
-  label: "scam" | "genuine";
-  probability: number; // Float between 0.0 and 1.0
-  topTerms: Array<{ term: string; weight: number }>;
+  probability: number; // Float between 0.0 and 1.0 (P(scam); NaN rejected)
+  label: "suspicious" | "benign";
+  topTerms: string[];
+  scamType?: string; // Informational string, not used by scoring
 };
 ```
 
 ### 3.8 ScoreResult
-Pure code scoring engine output.
+Pure code scoring engine output (`lib/scoring/score.js`).
 
 ```typescript
 type RiskLevel = "low" | "medium" | "high" | "cannot_verify";
 type ConfidenceLevel = "low" | "medium" | "high";
+type FlagPointStatus = "counted" | "group_suppressed" | "duplicate_ignored";
+
+type FlagPointItem = {
+  id: string;
+  weight: number;
+  points: number;
+  status: FlagPointStatus;
+  agents: string[];
+};
 
 type ScoreResult = {
+  level: RiskLevel;
   score: number; // Integer 0 to 100
-  riskLevel: RiskLevel;
   confidence: ConfidenceLevel;
-  eligibleAgentsCount: number;
-  completedAgentsCount: number;
-  rulesFired: string[]; // Hard rules or specific threshold triggers
-  flagPoints: Array<{ flagId: string; points: number }>;
-  classifierContribution: number; // 0 points from classifier_high; up to 25 from probability
+  completedCount: number;
+  eligibleCount: number;
+  completionRatio: number; // completedCount / eligibleCount (0 if eligibleCount is 0)
+  rulesFired: string[]; // Hard rules fired
+  flagPoints: FlagPointItem[]; // Deterministic: sorted by points desc then id asc
+  classifierPoints: number; // 0..25 from probability per D4
+  confidenceCapped: boolean; // true if capped at medium by external-evidence rule
+  reasonCodes: string[]; // e.g. ["no_eligible_agents"]
+  fallbackWeightFlags: string[]; // flags that used severity fallback weights
 };
 ```
-*Scoring Invariants:*
-- Each `flagId` is counted only once, even if emitted by multiple agents.
-- `classifier_high` has weight 0 in scoring (informational only; evidence provides top terms).
-- **Cannot verify rule:** If fewer than 40% of eligible agents completed (status `ok`) and the raw score is below 60, the risk level is `cannot_verify` (unless a hard rule fired).
-- **Zero eligible agents:** If there are zero eligible agents, the outcome is `cannot_verify` with `low` confidence.
-- **Hard rules override:** Hard rules force `high` risk even when the `cannot_verify` condition applies:
-  1. `scholarship_fee_demand`: Upfront fee requested for a scholarship.
-  2. `mule_account_request`: Request to rent or hand over a bank account, SIM card, or ATM card.
-  3. `graph_match`: Match with a known scam identifier in the scam graph.
+
+*Scoring Invariants & Rules:*
+1. **Eligibility:** Each `(agent, round)` result with status `ok` or `could_not_check` counts toward `eligibleCount`. Skipped results are not counted. `completedCount` counts `ok` results.
+2. **Zero eligible:** When `eligibleCount === 0`, result is `level: "cannot_verify"`, `score: 0`, `confidence: "low"`, `reasonCodes: ["no_eligible_agents"]`.
+3. **Flag deduplication & groups (D1):**
+   - Flags collected only from `ok` results.
+   - Deduplicated across agents and rounds by `id`. Additional instances marked `duplicate_ignored`.
+   - Fee group: `scholarship_fee_demand` and `fee_before_selection` form group `fee`. Only the highest weight among present members counts toward score; other group members receive 0 points with status `group_suppressed`.
+   - Weights come from `config.flagWeights[id]`, falling back to `config.severityWeights[severity]` if missing (populating `fallbackWeightFlags`).
+4. **Classifier points (D4):**
+   - Scaled from `classifierResult.probability` (P(scam)) when `classifier_client` status is `ok`:
+     `classifierPoints = Math.round(25 * Math.max(0, (probability - 0.5) / 0.5))`
+   - 0 points when probability <= 0.5; 25 points at probability 1.0. No ok classifier result means 0 points.
+   - Total score: `clamp(Math.round(sum of flag points + classifierPoints), 0, 100)`.
+5. **Hard rules (D5):**
+   - Hard rules in `config.hardRules`: `scholarship_fee_demand`, `mule_account_request`, `graph_match` (from `ok` results).
+   - If any hard rule fires: `level` is `"high"`, `score = Math.max(score, config.thresholds.high)` (floor 60 by default), rule listed in `rulesFired`, and `cannot_verify` is never applied.
+   - `scholarship_fee_demand` hard rule triggers even if suppressed in the fee group for points.
+6. **Thresholds:**
+   - Below 25: `low`.
+   - 25 up to below 60: `medium`.
+   - 60 and above: `high`.
+7. **Cannot verify rule:**
+   - If `(completedCount / eligibleCount) < 0.40` AND `score < 60` AND no hard rule fired: level is `cannot_verify`.
+8. **Confidence & cap (D2):**
+   - Base confidence: `>= 0.80` is `high`, `>= 0.50` is `medium`, else `low`.
+   - Cap: Capped at `medium` (`confidenceCapped = true`) unless at least one external-evidence agent (`website_forensics`, `official_verifier`, `reputation_osint`, `payment_entity`) completed with status `ok`. A text-only Low result stays Low; the cap only affects confidence.
+   - If `level` is `cannot_verify`, confidence is `low`.
+
+### 3.8.1 Starting Weight Table & Config Values
+- **High flags (16):**
+  - `scholarship_fee_demand`: 30
+  - `fee_before_selection`: 30
+  - `mule_account_request`: 40
+  - `bank_details_request`: 25
+  - `otp_or_id_request`: 30
+  - `authority_impersonation`: 25
+  - `task_deposit_script`: 30
+  - `apk_download_prompt`: 30
+  - `qr_code_payment_request`: 20
+  - `lookalike_domain`: 20
+  - `non_gov_domain_claiming_gov`: 25
+  - `personal_payment_id`: 25
+  - `official_warning_found`: 40
+  - `scam_reports_found`: 25
+  - `graph_match`: 40
+  - `url_in_threat_feed`: 40
+- **Medium flags (8):**
+  - `no_interview_selection`: 15
+  - `guaranteed_income`: 15
+  - `free_email_recruiter`: 15
+  - `domain_new`: 20
+  - `not_on_official_portal`: 20
+  - `review_burst`: 10
+  - `copied_content`: 10
+  - `classifier_high`: 0
+- **Low flags (5):**
+  - `urgency_pressure`: 10
+  - `off_platform_contact`: 10
+  - `domain_no_history`: 5
+  - `ssl_anomaly`: 5
+  - `foreign_or_voip_number`: 5
+- **Severity fallback weights:** high 25, medium 15, low 5.
+- **Config shape:**
+  ```javascript
+  {
+    thresholds: { medium: 25, high: 60 },
+    cannotVerifyRatio: 0.40,
+    classifier: { maxPoints: 25, zeroAt: 0.5, fullAt: 1.0 },
+    confidence: { high: 0.80, medium: 0.50 },
+    flagGroups: { fee: ["scholarship_fee_demand", "fee_before_selection"] },
+    hardRules: ["scholarship_fee_demand", "mule_account_request", "graph_match"],
+    externalEvidenceAgents: ["website_forensics", "official_verifier", "reputation_osint", "payment_entity"]
+  }
+  ```
 
 ### 3.9 Report
 The user-facing report.

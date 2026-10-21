@@ -366,11 +366,18 @@ Contract shared by all agents:
   unchecked: string[],         // entity keys or items eligible but left unchecked
   manualChecks: [{ label: string, url: string }], // pointers for manual user verification (http or https only)
   trace: [],                 // optional tool-call trace
-  notes: string
+  notes: string,
+  classifierResult?: {       // optional; allowed ONLY when agent is classifier_client AND status is ok
+    probability: number,     // P(scam) float 0..1
+    label: "suspicious" | "benign",
+    topTerms: string[],
+    scamType?: string
+  }
 }
 ```
 
-When `status` is not `"ok"`: `flags`, `verified`, `newEntities`, `processedEntities`, `unchecked`, and `manualChecks` must all be empty.
+When `status` is not `"ok"`: `flags`, `verified`, `newEntities`, `processedEntities`, `unchecked`, and `manualChecks` must all be empty, and `classifierResult` must be absent.
+`classifierResult` is allowed ONLY when `agent` is `"classifier_client"` AND `status` is `"ok"`. It must be absent for every other agent and for non-ok status.
 Message-text agents (Message Analyst, Classifier client) run in round 1 only.
 
 Registry: `lib/agents/index.js` exports a list of `{ name, canRun(snapshot), run(snapshot) }`. `canRun` is a cheap deterministic rule (section 3.5); `run` returns an AgentResult and never writes to the database. Adding an agent means adding one file and one registry line.
@@ -388,19 +395,94 @@ The coordinator emits events: `{ type: "agent", agent, round, status: "started"|
 
 ## 13. Scoring
 
-Pure code in `lib/scoring/score.js`, configured by one file (`lib/scoring/config.js`) so weights can be tuned against the test set.
+Pure code in `lib/scoring/score.js`, configured by `lib/scoring/config.js` so weights can be tuned against the test set.
 
-1. Sum flag weights (by flag id, falling back to severity). Each flag id is counted only once, even if multiple agents emit it. `classifier_high` has weight 0 (informational, highlighting top terms in message).
-2. Add up to 25 points from the classifier probability when present.
-3. Apply hard rules, each forcing High risk (hard rules override and force High even when the cannot_verify condition applies):
-   - `scholarship_fee_demand`: fee demand for a scholarship offer.
-   - `mule_account_request`: request to rent or hand over a bank account, SIM card, or ATM card.
-   - `graph_match`: match with a known scam identifier in the scam graph.
-4. Map the score: below 25 Low, 25 to 59 Medium, 60 and above High.
-5. If fewer than 40% of eligible agents completed (status ok, versus could_not_check) and the score is below 60, return Cannot verify (unless a hard rule fired). Skipped agents are not eligible and are not counted. If there are zero eligible agents, the outcome is Cannot verify with Low confidence.
-6. Confidence is the share of eligible checks that completed (Low, Medium, High). Skipped agents do not lower it; failed or timed-out agents do.
+### 13.1 Scoring Algorithm
+1. **Results:** Snapshot findings (all agent results, all rounds).
+2. **Eligibility:** Eligible results have status `ok` or `could_not_check`. Skipped results are not eligible and not counted. `completedCount` = count with status `ok`. `eligibleCount` = count eligible. One result = one `(agent, round)` pair. `completionRatio` = `completedCount / eligibleCount` (0 if `eligibleCount` is 0).
+3. **Zero eligible:** If `eligibleCount === 0`: return `level: "cannot_verify"`, `score: 0`, `confidence: "low"`, `reasonCodes: ["no_eligible_agents"]`, and stop.
+4. **Collect flags:** Collect flags only from `ok` results. Deduplicate by flag id across agents and rounds. Weight is taken from `config.flagWeights[id]`; if missing, use `config.severityWeights[severity]` and add the flag id to `fallbackWeightFlags` (empty for all 29 registry flags).
+5. **Flag groups:** For each group in `config.flagGroups` (`fee: ["scholarship_fee_demand", "fee_before_selection"]`), only the highest weight among present members counts; other present group members receive 0 points and have status `"group_suppressed"`. Any non-group flags or winning group flags receive status `"counted"`. If duplicate flags were observed across agents or rounds, additional occurrences receive status `"duplicate_ignored"` (with all emitting agents recorded in `agents`).
+6. **Classifier points:** When an `ok` result from `classifier_client` is present with `classifierResult`, `classifierPoints = Math.round(config.classifier.maxPoints * Math.max(0, (classifierResult.probability - config.classifier.zeroAt) / (config.classifier.fullAt - config.classifier.zeroAt)))` (scaling linearly from 0 at p=0.5 to 25 at p=1.0). If no `ok` classifier result is present, `classifierPoints = 0`. Score is clamped: `score = Math.min(100, Math.max(0, Math.round(sum of flag points + classifierPoints)))`. Note: the starter classifier dataset is synthetic, so no scoring claim may cite classifier metrics.
+7. **Hard rules:** Evaluate rules in `config.hardRules` (`["scholarship_fee_demand", "mule_account_request", "graph_match"]`), counted only if the flag came from an `ok` result. If any hard rule fires: `level` is `"high"`, `score = Math.max(score, config.thresholds.high)` (floor 60 by default), the rule is listed in `rulesFired`, and `cannot_verify` is never applied. Note: `scholarship_fee_demand` hard rule triggers on its own flag id even if suppressed in the fee group for points.
+8. **Risk level:** If no hard rule fired:
+   - Below `config.thresholds.medium` (25): `"low"`.
+   - `config.thresholds.medium` (25) up to below `config.thresholds.high` (60): `"medium"`.
+   - `config.thresholds.high` (60) and above: `"high"`.
+9. **Cannot verify rule:** If `(completedCount / eligibleCount) < config.cannotVerifyRatio` (0.40) AND `score < config.thresholds.high` (60) AND no hard rule fired: `level = "cannot_verify"`.
+10. **Confidence:** Computed over eligible agents:
+   - `completionRatio >= config.confidence.high` (0.80): `"high"`.
+   - `completionRatio >= config.confidence.medium` (0.50): `"medium"`.
+   - Otherwise: `"low"`.
+   - **Confidence cap (D2):** Confidence is capped at `"medium"` (`confidenceCapped = true`) unless at least one external-evidence agent (`website_forensics`, `official_verifier`, `reputation_osint`, `payment_entity`) has a result with status `"ok"`. A text-only Low result stays Low; the cap only affects confidence.
+   - If `level` is `"cannot_verify"`, confidence is `"low"`.
+11. **ScoreResult contract:**
+   ```typescript
+   type ScoreResult = {
+     level: "low" | "medium" | "high" | "cannot_verify";
+     score: number; // Integer 0..100
+     confidence: "low" | "medium" | "high";
+     completedCount: number;
+     eligibleCount: number;
+     completionRatio: number;
+     rulesFired: string[];
+     flagPoints: Array<{
+       id: string;
+       weight: number;
+       points: number;
+       status: "counted" | "group_suppressed" | "duplicate_ignored";
+       agents: string[];
+     }>;
+     classifierPoints: number;
+     confidenceCapped: boolean;
+     reasonCodes: string[];
+     fallbackWeightFlags: string[];
+   };
+   ```
+   Deterministic output: `flagPoints` sorted by `points` descending, then `id` ascending.
 
-The function returns the score, level, confidence and the list of rules and flags that contributed, so every result is explainable.
+### 13.2 Weight Table and Configuration Values
+- **High flags (16):**
+  - `scholarship_fee_demand`: 30
+  - `fee_before_selection`: 30
+  - `mule_account_request`: 40
+  - `bank_details_request`: 25
+  - `otp_or_id_request`: 30
+  - `authority_impersonation`: 25
+  - `task_deposit_script`: 30
+  - `apk_download_prompt`: 30
+  - `qr_code_payment_request`: 20
+  - `lookalike_domain`: 20
+  - `non_gov_domain_claiming_gov`: 25
+  - `personal_payment_id`: 25
+  - `official_warning_found`: 40
+  - `scam_reports_found`: 25
+  - `graph_match`: 40
+  - `url_in_threat_feed`: 40
+- **Medium flags (8):**
+  - `no_interview_selection`: 15
+  - `guaranteed_income`: 15
+  - `free_email_recruiter`: 15
+  - `domain_new`: 20
+  - `not_on_official_portal`: 20
+  - `review_burst`: 10
+  - `copied_content`: 10
+  - `classifier_high`: 0
+- **Low flags (5):**
+  - `urgency_pressure`: 10
+  - `off_platform_contact`: 10
+  - `domain_no_history`: 5
+  - `ssl_anomaly`: 5
+  - `foreign_or_voip_number`: 5
+- **Severity weights fallback:** high 25, medium 15, low 5.
+- **Config values:**
+  - `thresholds`: `{ medium: 25, high: 60 }`
+  - `cannotVerifyRatio`: 0.40
+  - `classifier`: `{ maxPoints: 25, zeroAt: 0.5, fullAt: 1.0 }`
+  - `confidence`: `{ high: 0.80, medium: 0.50 }`
+  - `flagGroups`: `{ fee: ["scholarship_fee_demand", "fee_before_selection"] }`
+  - `hardRules`: `["scholarship_fee_demand", "mule_account_request", "graph_match"]`
+  - `externalEvidenceAgents`: `["website_forensics", "official_verifier", "reputation_osint", "payment_entity"]`
 
 ## 14. Report writer
 
@@ -464,7 +546,7 @@ The design takes India's Digital Personal Data Protection Act, 2023 into account
 
 ## 21. Testing and observability
 
-- **Unit tests:** scoring (weights, hard rules, thresholds, cannot_verify), entity regex extraction, UPI and phone validators, SSRF guard, state machine.
+- **Unit tests:** scoring (weights across all 29 flags, fee group suppression, classifier points scaling, hard rules score floor 60 and High level, thresholds 25/60, cannot_verify 40% ratio rule, confidence calculation, external-evidence confidence cap, fallback severity weights, deterministic flagPoints ordering), entity regex extraction, UPI and phone validators, SSRF guard, state machine.
 - **Agent tests:** mocked tools and mocked `generate()` with fixed fixtures, checking that flags always include evidence and that `canRun` is correct on every fixture.
 - **Coordinator tests:** eligibility selection, skipped versus failed handling, merge validation (invalid results are rejected), discovered-entity caps, the round limit and progress events.
 - **Smoke test:** `scripts/smoke.js` creates a check, fetches it, and calls `generate()` if keys are set.

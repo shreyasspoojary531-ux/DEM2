@@ -147,7 +147,7 @@ Timeouts: each agent has a 25-second limit. A timed-out agent returns a could_no
 
 ## 8. Agent specifications
 
-Every agent returns the same structure: agent name, status (ok, skipped or could_not_check) with a reason, a list of flags, a list of verified items, any newly discovered entities, and notes. Each flag has an id from a fixed registry, a title, severity, explanation and evidence. Evidence is either a quoted snippet from the user's input or a source URL. Each agent also has a cheap rule (canRun) that decides whether it has anything to check.
+Every agent returns the same structure: agent name, status (ok, skipped or could_not_check) with a reason, a list of flags, a list of verified items, any newly discovered entities, and notes. When status is not ok, arrays must be empty. When agent is `classifier_client` and status is ok, it may additionally include an optional `classifierResult` object. Each flag has an id from a fixed registry, a title, severity, explanation and evidence. Evidence is either a quoted snippet from the user's input or a source URL. Each agent also has a cheap rule (canRun) that decides whether it has anything to check.
 
 ### 8.1 Coordinator (main agent)
 
@@ -190,8 +190,8 @@ Owns the case file. Runs extraction, then rounds: it evaluates which agents can 
 
 ## 9. ML classifier
 
-- **Task:** classify message text as scam-like or genuine, with a probability and the terms that drove the score.
-- **Data:** a labeled set built from public scam advisories and news reports, Reddit scam posts, and genuine notices from official career pages and scholarship portals. Target 500 or more examples across the scam types, with a fixed test split (20%) never used for training.
+- **Task:** classify message text as suspicious or benign (`label: "suspicious" | "benign"`), with a probability (P(scam), a float between 0.0 and 1.0), top contributing terms as a string list (`topTerms: string[]`), and an optional informational scam classification (`scamType?: string`, not used by scoring).
+- **Data:** a labeled set built from public scam advisories and news reports, Reddit scam posts, and genuine notices from official career pages and scholarship portals. Target 500 or more examples across the scam types, with a fixed test split (20%) never used for training. Note: the starter dataset is synthetic for pipeline validation only, so no performance claim may cite starter metrics.
 - **Models:** baseline of TF-IDF plus logistic regression (scikit-learn). Stretch goal: fine-tune a multilingual transformer for Hindi and English.
 - **Serving:** small Python FastAPI service called by the Node backend.
 - **Reporting:** precision, recall and F1 on the test split, a confusion matrix, and a list of failure cases shown honestly in the presentation.
@@ -199,17 +199,66 @@ Owns the case file. Runs extraction, then rounds: it evaluates which agents can 
 
 ## 10. Scoring engine
 
-Plain code, fully explainable. The initial values below are starting points to tune against the test set.
+Plain code, fully explainable. Configured via `lib/scoring/config.js` with weights tuned against the test set.
 
-- Each flag has a severity weight (for example fee before selection: 30, personal payment ID for an organisation: 25, domain under 30 days old: 20, not found on official portal: 20, urgency: 10, off-platform contact: 10). Each flag id is counted only once, even if multiple agents emit it. `classifier_high` has weight 0 (informational).
-- The classifier probability adds up to 25 points.
-- **Hard rules override the sum (and force High even when the cannot_verify condition applies):**
-  - `scholarship_fee_demand`: a fee demand for a scholarship offer results in High.
-  - `mule_account_request`: any request to rent or hand over a bank account, SIM card, or ATM card results in High.
-  - `graph_match`: a match with a known scam identifier in the scam graph results in High.
-- **Thresholds:** below 25 is Low, 25 to 59 is Medium, 60 and above is High.
-- **Cannot verify:** if fewer than 40% of the eligible checks completed and the score is below 60, the outcome is Cannot verify (unless a hard rule fired), never Low. Skipped agents are not eligible and are not counted. If there are zero eligible agents, the outcome is Cannot verify with Low confidence.
-- **Confidence:** the share of eligible checks that completed, shown as Low, Medium or High confidence. Skipped agents do not lower it; failed or timed-out agents do.
+### 10.1 Algorithm
+1. **Eligible agents:** Results with status `ok` or `could_not_check`. Skipped agents are not eligible and not counted. Each `(agent, round)` counts once. If there are zero eligible agents, the outcome is `cannot_verify` with `low` confidence and reason code `no_eligible_agents`.
+2. **Flag points and groups:** Collect flags only from `ok` results, deduplicated by flag id. Weights come from `config.flagWeights[id]`, falling back to `config.severityWeights[severity]` if missing.
+   - **Fee group (D1):** `scholarship_fee_demand` and `fee_before_selection` form group `fee`. Only the highest weight among present members counts toward points; others are suppressed (0 points, status `group_suppressed`). The `scholarship_fee_demand` hard rule still triggers on its own flag id.
+3. **Classifier scaling (D4):** When `classifier_client` returns status `ok` with `classifierResult`, points are calculated as:
+   `classifierPoints = Math.round(25 * Math.max(0, (probability - 0.5) / 0.5))`
+   Scaling linearly from 0 at p=0.5 to 25 at p=1.0. If no `ok` classifier result exists, classifier points are 0.
+   Raw score is clamped: `score = Math.min(100, Math.max(0, Math.round(sum of flag points + classifierPoints)))`.
+4. **Hard rules (D5):** `scholarship_fee_demand`, `mule_account_request`, and `graph_match` (from `ok` results). If any hard rule fires:
+   - Risk level is forced to `high`.
+   - Score floor is raised to the high threshold: `score = Math.max(score, config.thresholds.high)` (60 by default).
+   - Rules that fired are recorded in `rulesFired`.
+   - `cannot_verify` is never applied.
+5. **Thresholds:** If no hard rule fired:
+   - Below 25: `low`.
+   - 25 up to below 60: `medium`.
+   - 60 and above: `high`.
+6. **Cannot verify rule:** If fewer than 40% of eligible checks completed (`completedCount / eligibleCount < 0.40`) AND score is below 60 AND no hard rule fired, the risk level is `cannot_verify`.
+7. **Confidence and confidence cap (D2):**
+   - Base confidence is the share of eligible checks that completed: `>= 0.80` is `high`, `>= 0.50` is `medium`, otherwise `low`.
+   - **Cap:** Confidence is capped at `medium` unless at least one external-evidence agent (`website_forensics`, `official_verifier`, `reputation_osint`, `payment_entity`) completed with status `ok`. A text-only Low result stays Low; the cap only affects confidence.
+   - If the final level is `cannot_verify`, confidence is `low`.
+
+### 10.2 Weight Table
+- **High flags (16):**
+  - `scholarship_fee_demand`: 30
+  - `fee_before_selection`: 30
+  - `mule_account_request`: 40
+  - `bank_details_request`: 25
+  - `otp_or_id_request`: 30
+  - `authority_impersonation`: 25
+  - `task_deposit_script`: 30
+  - `apk_download_prompt`: 30
+  - `qr_code_payment_request`: 20
+  - `lookalike_domain`: 20
+  - `non_gov_domain_claiming_gov`: 25
+  - `personal_payment_id`: 25
+  - `official_warning_found`: 40
+  - `scam_reports_found`: 25
+  - `graph_match`: 40
+  - `url_in_threat_feed`: 40
+- **Medium flags (8):**
+  - `no_interview_selection`: 15
+  - `guaranteed_income`: 15
+  - `free_email_recruiter`: 15
+  - `domain_new`: 20
+  - `not_on_official_portal`: 20
+  - `review_burst`: 10
+  - `copied_content`: 10
+  - `classifier_high`: 0
+- **Low flags (5):**
+  - `urgency_pressure`: 10
+  - `off_platform_contact`: 10
+  - `domain_no_history`: 5
+  - `ssl_anomaly`: 5
+  - `foreign_or_voip_number`: 5
+- **Severity weights fallback:** high 25, medium 15, low 5.
+- **Config values:** thresholds `{ medium: 25, high: 60 }`, cannotVerifyRatio 0.40, classifier `{ maxPoints: 25, zeroAt: 0.5, fullAt: 1.0 }`, confidence `{ high: 0.80, medium: 0.50 }`, flagGroups `{ fee: ["scholarship_fee_demand", "fee_before_selection"] }`, hardRules `["scholarship_fee_demand", "mule_account_request", "graph_match"]`, externalEvidenceAgents `["website_forensics", "official_verifier", "reputation_osint", "payment_entity"]`.
 
 ## 11. Report
 
