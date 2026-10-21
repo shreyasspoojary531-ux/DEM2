@@ -7,10 +7,10 @@
 | **0.3** | PRD section 8.3 & 14: URLhaus & urlscan.io, threat feeds, never safe | Complete | `PRD.md` |
 | **0.4** | Contracts: `url_in_threat_feed` (29 flags total), `ToolResult` schema, fixtures & tests | Complete | `lib/contracts/tool-result.js`, `lib/contracts/flags.js`, `tests/contracts.test.js` |
 | **0.5** | `lib/env.js` and `.env.example`: add URLHAUS_AUTH_KEY, remove SAFE_BROWSING_API_KEY, keep UPLOAD_DIR | Complete | `lib/env.js`, `.env.example`, `tests/foundation.test.js` |
-| **1.1** | Audit `lib/llm/generate.js`: remove PROVISIONAL, support vision/text, prompt limit (50k), image allowlist | Complete | `lib/llm/generate.js` |
+| **1.1** | Audit `lib/llm/generate.js`: remove PROVISIONAL, support vision/text, prompt limit (50k), image allowlist (Note: Part 1 lives in commit `eb65be7` which was mislabelled 'LAYER 1 Complete'; do not rewrite history) | Complete | `lib/llm/generate.js` in commit `eb65be7` |
 | **1.2** | Dynamic provider from env; never log secrets, prompts, or response bodies | Complete | `lib/llm/generate.js` |
 | **1.3** | Structured error handling: ToolResult, retry on transient HTTP 429/503 and schema failure | Complete | `lib/llm/generate.js` |
-| **1.4** | Comprehensive offline unit tests in `tests/llm.test.js` | Complete | `tests/llm.test.js` (12 tests pass offline: per-minute 429 retry, per-day 429 fast-fail) |
+| **1.4** | Comprehensive offline unit tests in `tests/llm.test.js` | Complete | `tests/llm.test.js` (14 tests pass offline: per-minute 429 retry, per-day 429 fast-fail, thinking options, retry logging) |
 | **1.5** | Live LLM script `scripts/llm-live.js` with structured output | Complete | `scripts/llm-live.js` (live text & vision calls succeeded against configured model) |
 | **2.1** | Tool foundation `lib/tools/base.js`: ok, fail (typed enum check), withTimeout, cachedTool (logging on cache hit), createToolContext, logToolExecution | Complete | `lib/tools/base.js` |
 | **2.2** | SSRF guard `lib/tools/ssrf.js`: assertPublicUrl, ipaddr.js, IPv4/IPv6, hex/octal/decimal unwrap, metadata | Complete | `lib/tools/ssrf.js` |

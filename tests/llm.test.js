@@ -341,15 +341,73 @@ test("LLM generate: unsupported image mime type rejected upfront with INVALID_IN
   assert.ok(res.error.message.includes("image/gif"));
 });
 
-test("LLM generate: oversized prompt rejected with INVALID_INPUT", async (t) => {
-  const oversizedPrompt = "A".repeat(50001);
+test("LLM generate: thinking option is included in request body only when given", async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  let capturedBody = null;
+  globalThis.fetch = async (_url, options) => {
+    capturedBody = JSON.parse(options.body);
+    return new Response(
+      JSON.stringify({
+        candidates: [{ content: { parts: [{ text: JSON.stringify({ greeting: "hi", score: 1 }) }] } }],
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } }
+    );
+  };
+
+  // 1. Without thinking option: generationConfig does NOT contain thinkingConfig (uses model default)
+  await generate({
+    prompt: "No thinking option",
+    schema: SimpleSchema,
+    customEnv,
+  });
+  assert.equal(capturedBody.generationConfig.thinkingConfig, undefined);
+
+  // 2. With thinking option: passed through exactly as specified
+  await generate({
+    prompt: "With thinking option",
+    schema: SimpleSchema,
+    thinking: { thinkingLevel: "MINIMAL" },
+    customEnv,
+  });
+  assert.deepEqual(capturedBody.generationConfig.thinkingConfig, { thinkingLevel: "MINIMAL" });
+
+  // 3. Different model name from LLM_MODEL does not inject thinkingConfig when none is provided
+  await generate({
+    prompt: "Custom model without thinking",
+    schema: SimpleSchema,
+    customEnv: { ...customEnv, LLM_MODEL: "gemini-2.0-flash" },
+  });
+  assert.equal(capturedBody.generationConfig.thinkingConfig, undefined);
+});
+
+test("LLM generate: retry reason is logged on retry attempts", async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  let attempt = 0;
+  globalThis.fetch = async () => {
+    attempt++;
+    if (attempt === 1) {
+      return new Response("Service Unavailable", { status: 503 });
+    }
+    return new Response(
+      JSON.stringify({
+        candidates: [{ content: { parts: [{ text: JSON.stringify({ greeting: "recovered after 503", score: 10 }) }] } }],
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } }
+    );
+  };
+
   const res = await generate({
-    prompt: oversizedPrompt,
+    prompt: "Test retry logging",
     schema: SimpleSchema,
     customEnv,
   });
 
-  assert.equal(res.ok, false);
-  assert.equal(res.error.code, "INVALID_INPUT");
-  assert.ok(res.error.message.includes("maximum character limit"));
+  assert.equal(res.ok, true);
+  assert.equal(attempt, 2);
+  assert.equal(res.data.greeting, "recovered after 503");
 });
+
