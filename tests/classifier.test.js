@@ -55,6 +55,42 @@ describe("lib/classifier.js", () => {
     assert.equal(res.data.scamType, "scholarship_scam");
   });
 
+  test("proves probability is P(scam) for both scam and genuine examples", async () => {
+    // 1. Scam message: high P(scam), label suspicious
+    const scamFetch = async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        probability: 0.92, // P(scam) >= 0.50
+        label: "suspicious",
+        topTerms: ["upfront fee", "registration"],
+        scamType: "scholarship_scam",
+      }),
+    });
+    const scamRes = await classifyText("Pay registration fee of Rs 1500 to receive scholarship award", { fetchFn: scamFetch });
+    assert.equal(scamRes.ok, true);
+    assert.equal(scamRes.data.label, "suspicious");
+    assert.ok(scamRes.data.probability >= 0.50, "P(scam) should be >= 0.50 for suspicious");
+    assert.equal(scamRes.data.probability, 0.92);
+
+    // 2. Genuine message: low P(scam), label benign
+    const genuineFetch = async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        probability: 0.04, // P(scam) < 0.50
+        label: "benign",
+        topTerms: [],
+        scamType: "unknown",
+      }),
+    });
+    const genuineRes = await classifyText("Please check the student portal for seminar schedule", { fetchFn: genuineFetch });
+    assert.equal(genuineRes.ok, true);
+    assert.equal(genuineRes.data.label, "benign");
+    assert.ok(genuineRes.data.probability < 0.50, "P(scam) should be < 0.50 for benign");
+    assert.equal(genuineRes.data.probability, 0.04);
+  });
+
   test("invalid schema response from service returns PARSE_ERROR", async () => {
     const mockFetch = async () => ({
       ok: true,

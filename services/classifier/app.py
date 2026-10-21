@@ -48,7 +48,9 @@ def health():
     m = get_model()
     return {
         "status": "ok",
-        "model_loaded": m is not None
+        "model_loaded": m is not None,
+        "datasetProvenance": "synthetic",
+        "warning": "Starter dataset is synthetic placeholder for pipeline validation only. Metrics do not reflect real-world generalization; real sourced data must replace it before reporting."
     }
 
 def infer_scam_type(text: str, label: str) -> str:

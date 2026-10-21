@@ -72,6 +72,8 @@ def train():
     print(f"\nModel saved to {model_path}")
 
     metrics = {
+        "datasetProvenance": "synthetic",
+        "warning": "Starter dataset is synthetic placeholder for pipeline validation only. Metrics do not reflect real-world generalization; real sourced data must replace it before reporting.",
         "dataset_size": len(texts),
         "test_size": len(X_test),
         "weighted_precision": float(precision),

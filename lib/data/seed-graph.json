@@ -1,5 +1,6 @@
 [
   {
+    "_comment": "placeholder, fake, replace from public advisories",
     "checkId": "seed-check-0001",
     "riskLevel": "high",
     "consent": true,

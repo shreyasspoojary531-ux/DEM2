@@ -97,6 +97,9 @@ The smoke test verifies check creation in SQLite, state retention, 24-hour expir
 │   │   ├── state-machine.js # Deterministic 7-state transitions & matrix assertion
 │   │   └── migrations/     # Versioned idempotent SQLite migrations (001, 002)
 │   ├── caseFile.js         # CaseFile assembly from SQLite & pure renderMarkdown
+│   ├── data/
+│   │   └── seed-graph.json # Curated scam graph seed data (placeholder, fake, replace from public advisories)
+│   ├── graph.js            # Scam graph repository wrapper and write policy enforcement
 │   ├── logger.js           # Structured pino logger with secret & user-content redaction
 │   ├── cache.js            # TTL cache implementation on lookup_cache table
 │   └── llm/
@@ -121,7 +124,7 @@ The smoke test verifies check creation in SQLite, state retention, 24-hour expir
 
 - [x] **L0 Foundation** (Passed: Next.js init, env validation, SQLite baseline schema, LLM adapter, cache, API routes, lint & smoke tests)
 - [x] **L1 Contracts and data** (Passed: Zod schemas, 28-flag registry, normalization rules, fixtures, versioned migrations, state machine matrix, typed repositories, case file assembly & markdown, structured logger, API validation)
-- [x] **L2 Services** (Passed: LLM audit with schema retry & quota guard, base tools & timeouts, SSRF guard & HTML extraction, RDAP/DNS/SSL/Wayback lookups, Lookalike & Payment facts, Serper search & dorks, URLhaus & urlscan threat feeds, scam graph repository & seed script, scikit-learn classifier FastAPI service & client, 111 unit tests passing offline)
+- [ ] **L2 Services** (pending: live URLhaus and urlscan proof, classifier contract check)
 - [ ] L3 Decision
 - [ ] L4 Agents
 - [ ] L5 Pipeline

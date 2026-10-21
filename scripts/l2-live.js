@@ -203,6 +203,18 @@ async function main() {
 
   console.log("\n=== Live Services Summary Table ===");
   console.table(results);
+
+  // If any service whose key was configured failed, exit non-zero
+  const failures = results.filter((r) => r.status === "FAIL" || r.status === "ERROR");
+  if (failures.length > 0) {
+    console.error(`\nL2 Live Check FAILED: ${failures.length} configured service(s) failed.`);
+    for (const f of failures) {
+      console.error(` - ${f.service}: ${f.details}`);
+    }
+    process.exit(1);
+  } else {
+    console.log("\nAll tested services passed successfully.");
+  }
 }
 
 main().catch((err) => {

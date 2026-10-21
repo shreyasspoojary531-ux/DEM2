@@ -14,6 +14,8 @@ def test_health():
     data = response.json()
     assert data["status"] == "ok"
     assert data["model_loaded"] is True
+    assert data["datasetProvenance"] == "synthetic"
+    assert "warning" in data
 
 def test_classify_suspicious_text():
     response = client.post("/classify", json={
