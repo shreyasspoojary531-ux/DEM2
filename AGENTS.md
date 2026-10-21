@@ -21,7 +21,7 @@ Layers (details in ARCHITECTURE.md section 2): L0 Foundation, L1 Contracts and d
 ### Layer status (update this list when a gate passes)
 - [x] L0 Foundation
 - [x] L1 Contracts and data
-- [ ] L2 Services (pending: live URLhaus and urlscan proof, classifier contract check)
+- [x] L2 Services
 - [ ] L3 Decision
 - [ ] L4 Agents
 - [ ] L5 Pipeline

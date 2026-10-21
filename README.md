@@ -124,7 +124,7 @@ The smoke test verifies check creation in SQLite, state retention, 24-hour expir
 
 - [x] **L0 Foundation** (Passed: Next.js init, env validation, SQLite baseline schema, LLM adapter, cache, API routes, lint & smoke tests)
 - [x] **L1 Contracts and data** (Passed: Zod schemas, 28-flag registry, normalization rules, fixtures, versioned migrations, state machine matrix, typed repositories, case file assembly & markdown, structured logger, API validation)
-- [ ] **L2 Services** (pending: live URLhaus and urlscan proof, classifier contract check)
+- [x] **L2 Services** (Passed: live proof for RDAP, DNS, SSL, Wayback, Serper, URLhaus, urlscan, classifier, and Gemini LLM; 112 offline unit tests passing; zero secret leaks)
 - [ ] L3 Decision
 - [ ] L4 Agents
 - [ ] L5 Pipeline
