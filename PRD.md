@@ -147,7 +147,16 @@ Timeouts: each agent has a 25-second limit. A timed-out agent returns a could_no
 
 ## 8. Agent specifications
 
-Every agent returns the same structure: agent name, status (ok, skipped or could_not_check) with a reason, a list of flags, a list of verified items, any newly discovered entities, and notes. When status is not ok, arrays must be empty. When agent is `classifier_client` and status is ok, it may additionally include an optional `classifierResult` object. Each flag has an id from a fixed registry, a title, severity, explanation and evidence. Evidence is either a quoted snippet from the user's input or a source URL. Each agent also has a cheap rule (canRun) that decides whether it has anything to check.
+Every agent returns the same structure: agent name, status (`ok`, `skipped` or `could_not_check`) with a reason, a list of flags, a list of verified items, any newly discovered entities, and notes. When status is not `ok`, arrays must be empty. When agent is `classifier_client` and status is `ok`, it may additionally include an optional `classifierResult` object. Each flag has an id from a fixed 29-flag registry, a title, severity, explanation and evidence (a quoted snippet from user input or a source URL).
+
+**Agent behavior rules:**
+- **R1 Eligibility:** Cheap deterministic, synchronous `canRun(snapshot)` check (no I/O, no LLM). If nothing to check, returns `skipped` with a reason.
+- **R2 Single writer:** Agents only return findings. Only the coordinator writes to the case file.
+- **R3 Execution safety:** 25-second timeout. Agents never throw; uncaught errors become `could_not_check`. Discovered entities are capped at 5 per agent per round, restricted to `domain`, `handle`, and `company` kinds with evidence, normalized, deduplicated, and domains pass a synchronous SSRF host check before being returned. Maximum 2 rounds.
+- **R4 Registry flags only:** Agents emit only from the 29 registered flag IDs authorized by `canEmit`. Severity and title come strictly from the registry.
+- **R5 Result rules:** `ok` returns findings; `skipped` when `canRun` is false; `could_not_check` on timeout, error or invalid result. "No red flags found" notes state that the offer is not guaranteed safe.
+- **R6 Language:** Agent explanations are generated in English; the L5 report writer handles translation.
+- **Dependency injection:** Agents receive dependencies (`{ generate, classify, now }`) with production defaults, allowing deterministic offline testing.
 
 ### 8.1 Coordinator (main agent)
 

@@ -255,6 +255,28 @@ type AgentResult = {
 - Message-text agents (`Message Analyst`, `Classifier client`) run in round 1 only.
 - In round 2, the coordinator runs and records results only for agents that became newly eligible based on newly discovered entities; it writes no skipped rows for the rest.
 - For scoring, each `(agent, round)` result with status `ok` or `could_not_check` counts once toward eligibility; skipped results are not counted.
+- **Agent Behavior Rules (R1–R6):**
+  - **R1 Eligibility:** Synchronous, cheap `canRun(snapshot)` check (no I/O, no LLM). Returns `skipped` with a fixed reason when no work is present.
+  - **R2 Single writer:** Agents return findings only. Only the coordinator writes to SQLite and the case file.
+  - **R3 Execution safety:** 25-second timeout (`AGENT_TIMEOUT_MS = 25000`). Agents never throw; unhandled errors become `could_not_check`. Discovered entities are capped at 5 per agent per round, restricted to kinds `domain`, `handle`, and `company` with evidence, normalized, deduplicated, and domains pass a synchronous SSRF host check before being returned. Maximum 2 rounds.
+  - **R4 Registry flags only:** Agents emit only from the 29 registered flag IDs authorized by `canEmit(flagId, agentName)`. Title and severity come strictly from registry.
+  - **R5 Result rules:** `ok` returns findings; `skipped` when `canRun` is false; `could_not_check` on failure. Non-ok statuses have empty arrays and no `classifierResult`.
+  - **R6 Language:** Explanations generated in English; L5 report writer handles translation.
+  - **Dependency injection:** Second argument `deps` defaults to `{ generate, classify, now }` for offline test isolation.
+
+*Discovered Entity Limiter Contract (`limitNewEntities`):*
+- **Input:**
+  - `candidates`: `Array<{ kind: string, value: string, evidence: Evidence }>`
+  - `options`: `{ agentName: string, existingEntityKeys?: Set<string> | string[] }`
+- **Output:**
+  - `{ accepted: Array<{ kind: "domain" | "handle" | "company", value: string, evidence: Evidence }>, droppedCount: number }`
+- **Invariants:**
+  - Restricted to kinds `domain`, `handle`, `company` only.
+  - Non-empty evidence required.
+  - Normalization via `normalizeDomain`, `normalizeHandle`, `normalizeCompany`.
+  - Deduplication across candidate list and against `existingEntityKeys` (`<kind>:<normalizedValue>`).
+  - Synchronous SSRF host check: drops IP literals (`127.0.0.1`, `10.0.0.5`, `192.168.1.1`, `169.254.169.254`), `localhost`, and internal hostnames.
+  - Capped at 5 (`MAX_NEW_ENTITIES = 5`); input order preserved.
 
 ### 3.7 ClassifierResult
 Output from the ML classifier service (`services/classifier/` and `lib/classifier.js`).

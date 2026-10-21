@@ -380,7 +380,16 @@ When `status` is not `"ok"`: `flags`, `verified`, `newEntities`, `processedEntit
 `classifierResult` is allowed ONLY when `agent` is `"classifier_client"` AND `status` is `"ok"`. It must be absent for every other agent and for non-ok status.
 Message-text agents (Message Analyst, Classifier client) run in round 1 only.
 
-Registry: `lib/agents/index.js` exports a list of `{ name, canRun(snapshot), run(snapshot) }`. `canRun` is a cheap deterministic rule (section 3.5); `run` returns an AgentResult and never writes to the database. Adding an agent means adding one file and one registry line.
+Registry: `lib/agents/index.js` exports a list of `{ name, canRun(snapshot), run(snapshot, deps) }`. `canRun` is a cheap deterministic rule (section 3.5); `run` returns an AgentResult and never writes to the database. Adding an agent means adding one file and one registry line.
+
+### 12.1 Agent behavior rules
+- **R1 Eligibility:** Each agent implements a deterministic, cheap, synchronous `canRun(snapshot)` check with no I/O and no LLM. If there is nothing to check, the result is `skipped` with a fixed reason and no resources are used. Eligibility follows section 3.5 (including the "not yet processed" rule for entity agents). There is no "scheme" entity kind.
+- **R2 Single writer:** Agents only return findings (`flags`, `verified`, `newEntities`, `notes` and other `AgentResult` fields). They never write to SQLite or the case file. The L5 coordinator validates and merges.
+- **R3 Execution safety:** 25-second timeout (`AGENT_TIMEOUT_MS = 25000`). Agents never throw; every error, timeout or invalid output becomes status `"could_not_check"` with a short fixed reason. Discovered entities are capped at 5 per agent per round, restricted to kinds `domain`, `handle`, and `company`, require non-empty evidence, are normalized and deduplicated, and domains must pass a synchronous SSRF host check before being returned.
+- **R4 Registry flags only:** An agent may emit only the 29 registered flag IDs and only those for which `canEmit(flagId, agentName)` is true in `lib/contracts/flags.js`. Severity and title come from the registry, never from an LLM or the agent.
+- **R5 Result rules:** Status `"ok"` returns findings; `"skipped"` when `canRun` is false (reason required, all arrays empty); `"could_not_check"` on timeout, error or invalid result (reason required, all arrays empty, `classifierResult` absent). A result always validates against `AgentResultSchema` before leaving the runner. "No red flags found" is a valid `ok` result and its notes must state that this does not mean the offer is safe.
+- **R6 Explanations in English:** Agent explanations are in English; the L5 report writer handles user-facing translation.
+- **Dependency injection:** Agents receive dependencies through a second argument `run(snapshot, deps)` with shape `{ generate, classify, now }` defaulting to real implementations (`lib/llm/generate.js`, `lib/classifier.js`, and `() => Date.now()`), allowing offline tests to inject fakes.
 
 | Agent | Inputs | Tools | LLM use | Typical failure handling |
 |---|---|---|---|---|
@@ -524,7 +533,7 @@ The routes and payloads are defined in PRD.md section 6. Technical notes:
 | Threat | Control |
 |---|---|
 | Prompt injection from messages, screenshots or web pages | Delimited untrusted blocks, instructions to ignore embedded commands, agents have no action-taking tools, LLM does not decide the risk level |
-| Planted entities from fetched pages or messages | Discovered entities are capped per agent, normalized, deduplicated, marked as discovered with their source, limited to 2 rounds, and still pass the SSRF guard before any fetch |
+| Planted entities from fetched pages or messages | Discovered entities are capped at 5 per agent per round (domain, handle, company only) by the discovered-entity limiter (`limitNewEntities`), normalized, deduplicated, and pass a synchronous SSRF host check before any fetch |
 | SSRF through user-supplied URLs | `fetchPage` blocks private addresses and unsafe schemes, including after redirects, with timeout and size limits |
 | Third-party lookups | URLs from user input or comments are looked up in threat feeds and never fetched or opened; discovered-entity caps and the SSRF guard still apply |
 | Abuse and quota exhaustion | Rate limiting, per-run query budgets, caching |
@@ -546,7 +555,7 @@ The design takes India's Digital Personal Data Protection Act, 2023 into account
 
 ## 21. Testing and observability
 
-- **Unit tests:** scoring (weights across all 29 flags, fee group suppression, classifier points scaling, hard rules score floor 60 and High level, thresholds 25/60, cannot_verify 40% ratio rule, confidence calculation, external-evidence confidence cap, fallback severity weights, deterministic flagPoints ordering), entity regex extraction, UPI and phone validators, SSRF guard, state machine.
+- **Unit tests:** scoring (weights across all 29 flags, fee group suppression, classifier points scaling, hard rules score floor 60 and High level, thresholds 25/60, cannot_verify 40% ratio rule, confidence calculation, external-evidence confidence cap, fallback severity weights, deterministic flagPoints ordering), entity regex extraction, UPI and phone validators, SSRF guard, state machine, L4 base-runner (25-second timeout, error wrapping to could_not_check, schema and registry canEmit validation, quoteInText whitespace-collapsed substring verification), discovered-entity limiter (capped at 5, domain/handle/company kinds only, SSRF host check, deduplication).
 - **Agent tests:** mocked tools and mocked `generate()` with fixed fixtures, checking that flags always include evidence and that `canRun` is correct on every fixture.
 - **Coordinator tests:** eligibility selection, skipped versus failed handling, merge validation (invalid results are rejected), discovered-entity caps, the round limit and progress events.
 - **Smoke test:** `scripts/smoke.js` creates a check, fetches it, and calls `generate()` if keys are set.
