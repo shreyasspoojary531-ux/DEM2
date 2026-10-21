@@ -32,13 +32,13 @@ Configure your LLM credentials in `.env.local` (e.g. Gemini API key).
 | `LLM_PROVIDER` | **Yes** | `gemini` | LLM adapter (`gemini`, `openai`) |
 | `LLM_API_KEY` | **Yes** | - | API key for LLM calls |
 | `LLM_MODEL` | **Yes** | `gemini-2.5-flash` | Model identifier |
-| `SEARCH_PROVIDER` | No (L2) | - | Search provider for OSINT |
-| `SEARCH_API_KEY` | No (L2) | - | Search API credentials |
-| `YOUTUBE_API_KEY` | No | - | Official YouTube Data API for comment analysis |
-| `SAFE_BROWSING_API_KEY` | No | - | Google Safe Browsing API |
-| `URLSCAN_API_KEY` | No | - | urlscan.io API |
+| `SEARCH_PROVIDER` | No (L2) | - | Search provider for OSINT (`serper`) |
+| `SEARCH_API_KEY` | No (L2) | - | Search API credentials (serper.dev) |
+| `URLHAUS_AUTH_KEY` | No (L2) | - | abuse.ch URLhaus threat feed Auth-Key |
+| `URLSCAN_API_KEY` | No (L2) | - | urlscan.io API key for public search |
 | `CLASSIFIER_URL` | No (L2) | `http://localhost:8000` | Address of Python scikit-learn classifier service |
 | `DB_PATH` | No | `./data/app.db` | Local SQLite database file location |
+| `YOUTUBE_API_KEY` | No | - | Official YouTube Data API for comment analysis (deferred) |
 
 All environment variables are validated through [`lib/env.js`](file:///home/shreyas_95/Documents/PROJECTS/MY%20PROJECTS/DEM/lib/env.js). Missing required variables fail clearly with specific error messages and never print secret values.
 
@@ -121,7 +121,7 @@ The smoke test verifies check creation in SQLite, state retention, 24-hour expir
 
 - [x] **L0 Foundation** (Passed: Next.js init, env validation, SQLite baseline schema, LLM adapter, cache, API routes, lint & smoke tests)
 - [x] **L1 Contracts and data** (Passed: Zod schemas, 28-flag registry, normalization rules, fixtures, versioned migrations, state machine matrix, typed repositories, case file assembly & markdown, structured logger, API validation)
-- [ ] L2 Services
+- [x] **L2 Services** (Passed: LLM audit with schema retry & quota guard, base tools & timeouts, SSRF guard & HTML extraction, RDAP/DNS/SSL/Wayback lookups, Lookalike & Payment facts, Serper search & dorks, URLhaus & urlscan threat feeds, scam graph repository & seed script, scikit-learn classifier FastAPI service & client, 111 unit tests passing offline)
 - [ ] L3 Decision
 - [ ] L4 Agents
 - [ ] L5 Pipeline
