@@ -74,6 +74,12 @@ node scripts/smoke.js
 ```
 The smoke test verifies check creation in SQLite, state retention, 24-hour expiration calculation, and (if `LLM_API_KEY` is present) calls `generate()` with a strict Zod schema.
 
+### Scoring Fixtures
+```bash
+npm run score:fixtures
+```
+Demonstrates the pure-code L3 decision engine across Scenario A (Clear Scam), Scenario B (Genuine Notice), and Scenario C (Ambiguous Thin Evidence).
+
 ---
 
 ## 4. Project Structure
@@ -120,12 +126,23 @@ The smoke test verifies check creation in SQLite, state retention, 24-hour expir
 
 ---
 
-## 5. Layer Progress
+## 5. Decision Engine (L3)
+
+The decision layer ([`lib/scoring/score.js`](file:///home/linuxlite/Desktop/dem2/lib/scoring/score.js)) implements a deterministic, pure-code scoring engine ([`scoreCase`](file:///home/linuxlite/Desktop/dem2/lib/scoring/score.js#L12-L215)) configured by [`lib/scoring/config.js`](file:///home/linuxlite/Desktop/dem2/lib/scoring/config.js):
+- **Deterministic facts:** Computes risk levels (`low`, `medium`, `high`, `cannot_verify`) from agent findings and the 29-flag registry.
+- **Group suppression & Hard rules:** Only the highest weight in a flag group (e.g. upfront fee group) counts; critical flags (`scholarship_fee_demand`, `mule_account_request`, `graph_match`) trigger a hard rule forcing the level to High and establishing a score floor of 60.
+- **Confidence calculation & cap:** Confidence reflects the completion ratio of eligible checks (`completedCount / eligibleCount`). It is capped at `medium` unless at least one external-evidence agent (`website_forensics`, `official_verifier`, `reputation_osint`, `payment_entity`) has an `ok` result.
+- **Synthetic classifier disclaimer:** Classifier points (up to 25) scale linearly from model probability; however, because the starter classifier dataset is synthetic, no accuracy or scoring claim is cited from classifier metrics.
+- **Purity & safety:** Pure code with zero I/O, no network, no database, no LLM calls, and immutable input handling.
+
+---
+
+## 6. Layer Progress
 
 - [x] **L0 Foundation** (Passed: Next.js init, env validation, SQLite baseline schema, LLM adapter, cache, API routes, lint & smoke tests)
 - [x] **L1 Contracts and data** (Passed: Zod schemas, 28-flag registry, normalization rules, fixtures, versioned migrations, state machine matrix, typed repositories, case file assembly & markdown, structured logger, API validation)
 - [x] **L2 Services** (Passed: live proof for RDAP, DNS, SSL, Wayback, Serper, URLhaus, urlscan, classifier, and Gemini LLM; 112 offline unit tests passing; zero secret leaks)
-- [ ] L3 Decision
+- [x] **L3 Decision** (Passed: pure-code scoring engine, frozen config with 29 registry flag weights, fee group suppression, hard-rule floors, external evidence confidence cap, 142 offline tests, runnable score:fixtures script)
 - [ ] L4 Agents
 - [ ] L5 Pipeline
 - [ ] L6 API (backend) and UI (later)

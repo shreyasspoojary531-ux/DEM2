@@ -22,7 +22,7 @@ Layers (details in ARCHITECTURE.md section 2): L0 Foundation, L1 Contracts and d
 - [x] L0 Foundation
 - [x] L1 Contracts and data
 - [x] L2 Services
-- [ ] L3 Decision
+- [x] L3 Decision
 - [ ] L4 Agents
 - [ ] L5 Pipeline
 - [ ] L6 API (backend) and UI (later)
