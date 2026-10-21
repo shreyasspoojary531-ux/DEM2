@@ -28,3 +28,6 @@
 | **4.4** | URLhaus diagnostic script `scripts/diagnose-urlhaus.js`: single test lookup, Auth-Key present yes/no, safe error reporting | Complete | `scripts/diagnose-urlhaus.js` (Auth-Key present: yes, HTTP 403 / unknown_auth_key cleanly diagnosed) |
 | **4.5** | urlscan tool `lib/tools/urlscan.js`: public search (/api/v1/search/), no submission, 1h cache TTL, empty result never described as safe | Complete | `lib/tools/urlscan.js` |
 | **4.6** | Offline unit tests `tests/tools-search.test.js` | Complete | `tests/tools-search.test.js` (25 tests pass offline for search budget, auth/rate limits, dork sanitization, URLhaus feed lookup, and urlscan search) |
+| **5.1** | Scam graph repository wrapper `lib/graph.js`: upsertNode, link, lookup (GraphMatch shape), recordReport (strictly high risk, consent === true, atomic pairwise linking) | Complete | `lib/graph.js` |
+| **5.2** | Curated seed data `lib/data/seed-graph.json` and idempotent seeding script `scripts/seedGraph.js` | Complete | `lib/data/seed-graph.json`, `scripts/seedGraph.js` (run 1: 3 seeded, 0 skipped; run 2: 0 seeded, 3 skipped) |
+| **5.3** | Offline unit tests `tests/graph.test.js` | Complete | `tests/graph.test.js` (6 tests pass offline covering normalization, linking, lookups, write policy refusals, and idempotency) |
