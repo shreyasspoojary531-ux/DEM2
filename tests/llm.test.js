@@ -165,6 +165,100 @@ test("LLM generate: 429 transient rate limit retries with backoff and succeeds",
   assert.equal(res.data.greeting, "rate limit passed");
 });
 
+test("LLM generate: 429 transient with short retryDelay honors delay and succeeds", async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  let callCount = 0;
+  globalThis.fetch = async () => {
+    callCount++;
+    if (callCount === 1) {
+      return new Response(
+        JSON.stringify({
+          error: {
+            code: 429,
+            status: "RESOURCE_EXHAUSTED",
+            message: "Rate limit exceeded. Please retry.",
+            details: [
+              {
+                "@type": "type.googleapis.com/google.rpc.RetryInfo",
+                retryDelay: "1s",
+              },
+            ],
+          },
+        }),
+        { status: 429, headers: { "Content-Type": "application/json" } }
+      );
+    }
+    return new Response(
+      JSON.stringify({
+        candidates: [
+          { content: { parts: [{ text: JSON.stringify({ greeting: "delayed ok", score: 99 }) }] } },
+        ],
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } }
+    );
+  };
+
+  const res = await generate({
+    prompt: "Say hello",
+    schema: SimpleSchema,
+    customEnv,
+  });
+
+  assert.equal(res.ok, true);
+  assert.equal(callCount, 2);
+  assert.equal(res.data.greeting, "delayed ok");
+});
+
+test("LLM generate: 429 daily quota exhausted fails fast without retrying", async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  let callCount = 0;
+  globalThis.fetch = async () => {
+    callCount++;
+    return new Response(
+      JSON.stringify({
+        error: {
+          code: 429,
+          status: "RESOURCE_EXHAUSTED",
+          message: "Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests",
+          details: [
+            {
+              "@type": "type.googleapis.com/google.rpc.QuotaFailure",
+              violations: [
+                {
+                  quotaId: "GenerateRequestsPerDayPerProjectPerModel-FreeTier",
+                  quotaMetric: "generativelanguage.googleapis.com/generate_content_free_tier_requests",
+                  quotaValue: "20",
+                },
+              ],
+            },
+            {
+              "@type": "type.googleapis.com/google.rpc.RetryInfo",
+              retryDelay: "21600s",
+            },
+          ],
+        },
+      }),
+      { status: 429, headers: { "Content-Type": "application/json" } }
+    );
+  };
+
+  const res = await generate({
+    prompt: "Say hello",
+    schema: SimpleSchema,
+    customEnv,
+  });
+
+  assert.equal(res.ok, false);
+  assert.equal(res.error.code, "RATE_LIMITED");
+  assert.ok(res.error.message.includes("daily quota exhausted"));
+  assert.ok(res.error.message.includes("Resets in approximately"));
+  assert.equal(callCount, 1); // Exact 1 attempt: zero retry loop
+});
+
 test("LLM generate: timeout returns TIMEOUT error code", async (t) => {
   const originalFetch = globalThis.fetch;
   t.after(() => { globalThis.fetch = originalFetch; });

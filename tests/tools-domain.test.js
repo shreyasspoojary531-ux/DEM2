@@ -90,6 +90,36 @@ test("domain - rdapLookup handles 404 domain not found cleanly", async () => {
   assert.equal(res.data.ageDays, null);
 });
 
+test("domain - rdapLookup handles 429 rate limit, timeouts, and TLDs without RDAP (501/503)", async () => {
+  // 429 rate limited
+  const mockFetch429 = async () => ({
+    ok: false,
+    status: 429,
+  });
+  const res429 = await rdapLookup("busy.example", { fetchFn: mockFetch429 });
+  assert.equal(res429.ok, false);
+  assert.equal(res429.error.code, "RATE_LIMITED");
+
+  // Timeout
+  const mockFetchTimeout = async () => {
+    const err = new Error("This operation was aborted");
+    err.name = "AbortError";
+    throw err;
+  };
+  const resTimeout = await rdapLookup("slow.example", { fetchFn: mockFetchTimeout });
+  assert.equal(resTimeout.ok, false);
+  assert.equal(resTimeout.error.code, "TIMEOUT");
+
+  // TLD without RDAP server (e.g. 501 Not Implemented or 503)
+  const mockFetchNoRdap = async () => ({
+    ok: false,
+    status: 501,
+  });
+  const resNoRdap = await rdapLookup("unsupported.tld", { fetchFn: mockFetchNoRdap });
+  assert.equal(resNoRdap.ok, false);
+  assert.equal(resNoRdap.error.code, "UPSTREAM_ERROR");
+});
+
 test("domain - dnsRecords queries DNS records and caches result", async () => {
   const db = getDb(":memory:");
 
@@ -150,15 +180,93 @@ test("domain - sslInfo extracts certificate validity, issuer, and days remaining
   assert.ok(res.data.daysRemaining > 0);
 });
 
-test("domain - waybackFirstSeen parses CDX snapshot, and no snapshot is a fact not an error", async () => {
+test("domain - sslInfo handles expired certificate, hostname mismatch, and self-signed", async () => {
+  // Expired certificate
+  const expiredCert = {
+    issuer: { O: "Let's Encrypt", CN: "R3" },
+    subject: { CN: "expired.example" },
+    valid_from: "2020-01-01T00:00:00.000Z",
+    valid_to: "2020-04-01T00:00:00.000Z",
+  };
+  const mockTlsExpired = {
+    connect: (_opts, onConnect) => {
+      const socket = {
+        getPeerCertificate: () => expiredCert,
+        authorized: false,
+        authorizationError: "CERT_HAS_EXPIRED",
+        end: () => {},
+        on: () => socket,
+      };
+      setImmediate(onConnect);
+      return socket;
+    },
+  };
+  const resExpired = await sslInfo("expired.example", { tlsModule: mockTlsExpired });
+  assert.equal(resExpired.ok, true);
+  assert.equal(resExpired.data.authorized, false);
+  assert.equal(resExpired.data.authError, "CERT_HAS_EXPIRED");
+  assert.ok(resExpired.data.daysRemaining < 0);
+
+  // Hostname mismatch
+  const mismatchCert = {
+    issuer: { O: "DigiCert Inc", CN: "DigiCert" },
+    subject: { CN: "other-domain.example" },
+    valid_from: "2024-01-01T00:00:00.000Z",
+    valid_to: "2026-01-01T00:00:00.000Z",
+  };
+  const mockTlsMismatch = {
+    connect: (_opts, onConnect) => {
+      const socket = {
+        getPeerCertificate: () => mismatchCert,
+        authorized: false,
+        authorizationError: "ERR_TLS_CERT_ALTNAME_INVALID",
+        end: () => {},
+        on: () => socket,
+      };
+      setImmediate(onConnect);
+      return socket;
+    },
+  };
+  const resMismatch = await sslInfo("mismatch.example", { tlsModule: mockTlsMismatch });
+  assert.equal(resMismatch.ok, true);
+  assert.equal(resMismatch.data.authorized, false);
+  assert.equal(resMismatch.data.authError, "ERR_TLS_CERT_ALTNAME_INVALID");
+
+  // Self-signed certificate
+  const selfSignedCert = {
+    issuer: { O: "SelfSigned", CN: "self-signed.example" },
+    subject: { CN: "self-signed.example" },
+    valid_from: "2025-01-01T00:00:00.000Z",
+    valid_to: "2028-01-01T00:00:00.000Z",
+  };
+  const mockTlsSelf = {
+    connect: (_opts, onConnect) => {
+      const socket = {
+        getPeerCertificate: () => selfSignedCert,
+        authorized: false,
+        authorizationError: "DEPTH_ZERO_SELF_SIGNED_CERT",
+        end: () => {},
+        on: () => socket,
+      };
+      setImmediate(onConnect);
+      return socket;
+    },
+  };
+  const resSelf = await sslInfo("self-signed.example", { tlsModule: mockTlsSelf });
+  assert.equal(resSelf.ok, true);
+  assert.equal(resSelf.data.authorized, false);
+  assert.equal(resSelf.data.authError, "DEPTH_ZERO_SELF_SIGNED_CERT");
+});
+
+test("domain - waybackFirstSeen parses CDX snapshot, and handles 429, timeout, empty body, and never-archived domain", async () => {
   // Scenario 1: Snapshot exists
   const mockFetchFound = async () => ({
     ok: true,
     status: 200,
-    json: async () => [
+    text: async () => JSON.stringify([
       ["urlkey", "timestamp", "original", "mimetype", "statuscode", "digest", "length"],
       ["org,example)/", "20020120142510", "http://example.com:80/", "text/html", "200", "DIGEST", "1234"],
-    ],
+    ]),
   });
 
   const resFound = await waybackFirstSeen("example.com", { fetchFn: mockFetchFound });
@@ -167,19 +275,83 @@ test("domain - waybackFirstSeen parses CDX snapshot, and no snapshot is a fact n
   assert.equal(resFound.data.firstSeen, "2002-01-20");
   assert.ok(resFound.data.evidenceUrl.includes("20020120142510"));
 
-  // Scenario 2: Snapshot does not exist (new/unarchived domain)
+  // Scenario 2: Never archived domain (headers only in CDX response)
   const mockFetchNotFound = async () => ({
     ok: true,
     status: 200,
-    json: async () => [
+    text: async () => JSON.stringify([
       ["urlkey", "timestamp", "original", "mimetype", "statuscode", "digest", "length"],
-    ],
+    ]),
   });
 
   const resNotFound = await waybackFirstSeen("brand-new-scam-domain.xyz", { fetchFn: mockFetchNotFound });
   assert.equal(resNotFound.ok, true);
   assert.equal(resNotFound.data.found, false);
   assert.equal(resNotFound.data.firstSeen, null);
+
+  // Scenario 3: Empty response body
+  const mockFetchEmpty = async () => ({
+    ok: true,
+    status: 200,
+    text: async () => "",
+  });
+  const resEmpty = await waybackFirstSeen("empty-body.example", { fetchFn: mockFetchEmpty });
+  assert.equal(resEmpty.ok, true);
+  assert.equal(resEmpty.data.found, false);
+
+  // Scenario 4: Rate limited (429)
+  const mockFetch429 = async () => ({
+    ok: false,
+    status: 429,
+  });
+  const res429 = await waybackFirstSeen("rate-limited.example", { fetchFn: mockFetch429 });
+  assert.equal(res429.ok, false);
+  assert.equal(res429.error.code, "RATE_LIMITED");
+
+  // Scenario 5: Timeout
+  const mockFetchTimeout = async () => {
+    const err = new Error("This operation was aborted");
+    err.name = "AbortError";
+    throw err;
+  };
+  const resTimeout = await waybackFirstSeen("timeout.example", { fetchFn: mockFetchTimeout });
+  assert.equal(resTimeout.ok, false);
+  assert.equal(resTimeout.error.code, "TIMEOUT");
+});
+
+test("caching invariant: failures are NEVER cached; second call after a failure makes a new request", async () => {
+  const db = getDb(":memory:");
+
+  let attempt = 0;
+  const mockFetch = async () => {
+    attempt++;
+    if (attempt === 1) {
+      // First attempt fails with 500 UPSTREAM_ERROR
+      return { ok: false, status: 500 };
+    }
+    // Second attempt recovers
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        events: [{ eventAction: "registration", eventDate: "2020-01-01T00:00:00Z" }],
+        entities: [{ roles: ["registrar"], handle: "TEST-REGISTRAR" }],
+        status: ["active"],
+      }),
+    };
+  };
+
+  const res1 = await rdapLookup("retry-test.example", { fetchFn: mockFetch, db });
+  assert.equal(res1.ok, false);
+  assert.equal(res1.error.code, "UPSTREAM_ERROR");
+  assert.equal(attempt, 1);
+
+  // Second call must NOT be served from cache; it must execute fresh request
+  const res2 = await rdapLookup("retry-test.example", { fetchFn: mockFetch, db });
+  assert.equal(res2.ok, true);
+  assert.equal(res2.cached, false);
+  assert.equal(res2.data.found, true);
+  assert.equal(attempt, 2);
 });
 
 test("lookalike - detects homoglyphs, typos, brand affixes, and ignores authentic domains", () => {
@@ -188,36 +360,41 @@ test("lookalike - detects homoglyphs, typos, brand affixes, and ignores authenti
   assert.equal(levenshteinDistance("internshala", "internshala1"), 1);
   assert.equal(visualSkeleton("interrnsha1a"), "lntermshala");
 
-  // Homoglyph match: "ugc" vs "ugc" with rn/m
+  // Rule 1: Homoglyph skeleton match (rn -> m)
   const homoglyph = checkDomainLookalike("inte-rnshala.com");
   assert.equal(homoglyph.isMatch, true);
   assert.equal(homoglyph.targetDomain, "internshala.com");
+  assert.equal(homoglyph.method, "homoglyph_skeleton");
 
-  // Suspicious token affix: "iitb-gov.in" targeting "iitb.ac.in"
+  // Rule 2: Suspicious token affixing: "iitb-gov.in" targeting "iitb.ac.in"
   const affix = checkDomainLookalike("iitb-gov.in");
   assert.equal(affix.isMatch, true);
   assert.equal(affix.targetDomain, "iitb.ac.in");
   assert.equal(affix.method, "brand_token_affix");
 
-  // TLD spoofing: "infosys.xyz" targeting "infosys.com"
+  // Rule 3: TLD spoofing: "infosys.xyz" targeting "infosys.com"
   const tldSpoof = checkDomainLookalike("infosys.xyz");
   assert.equal(tldSpoof.isMatch, true);
   assert.equal(tldSpoof.targetDomain, "infosys.com");
   assert.equal(tldSpoof.method, "tld_spoofing");
 
-  // Typo edit distance: "budd4study.com" (missing y) targeting "buddy4study.com"
+  // Rule 4: Edit distance typo (distance 1): "budd4study.com" targeting "buddy4study.com"
   const typo = checkDomainLookalike("budd4study.com");
   assert.equal(typo.isMatch, true);
   assert.equal(typo.targetDomain, "buddy4study.com");
   assert.equal(typo.method, "edit_distance");
 
-  // Exact match must NOT match as lookalike
+  // Negatives 1: Exact match of a known domain is NOT a lookalike match
   const genuineExact = checkDomainLookalike("aicte-india.org");
   assert.equal(genuineExact.isMatch, false);
 
-  // Legitimate subdomain must NOT match as lookalike
+  // Negatives 2: True subdomain of a known domain is NOT a lookalike match
   const genuineSub = checkDomainLookalike("internship.aicte-india.org");
   assert.equal(genuineSub.isMatch, false);
+
+  // Negatives 3: Completely unrelated public domain
+  const unrelated = checkDomainLookalike("wikipedia.org");
+  assert.equal(unrelated.isMatch, false);
 });
 
 test("payments - upiFacts extracts handle, PSP name, bank, and flags personal phone numbers", () => {

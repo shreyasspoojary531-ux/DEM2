@@ -23,12 +23,20 @@ if (fs.existsSync(".env.local") && typeof process.loadEnvFile === "function") {
   }
 }
 
+import path from "node:path";
+import os from "node:os";
+import { getDb } from "../lib/db/index.js";
+
 // Check environment variables without printing secrets
 const env = getEnv(process.env);
 console.log("=== Live LLM Verification ===");
 console.log(`Provider: ${env.LLM_PROVIDER}`);
 console.log(`Model:    ${env.LLM_MODEL}`);
 console.log("API Key configured:", Boolean(env.LLM_API_KEY));
+
+const tempDbPath = path.join(os.tmpdir(), `test-llm-live-${Date.now()}.db`);
+const liveDb = getDb(tempDbPath);
+console.log(`Using fresh temp DB: ${tempDbPath}`);
 
 // Schema for text test
 const ScamExtractionSchema = z.object({
@@ -56,6 +64,7 @@ const textDuration = Date.now() - textStart;
 
 console.log(`Text Call Latency: ${textDuration}ms`);
 console.log(`ToolResult ok:     ${textResult.ok}`);
+console.log(`ToolResult cached: ${textResult.cached}`);
 
 if (!textResult.ok) {
   console.error("FAIL: Text generation failed:", textResult.error);
@@ -76,8 +85,8 @@ const ImageInspectionSchema = z.object({
 
 const imageStart = Date.now();
 const imageResult = await generate({
-  system: "You are a vision-capable inspection model. Inspect the attached image.",
-  prompt: "Inspect this small image file. Does it appear to be a single pixel or placeholder image?",
+  system: "You are a vision-capable inspection model. Return JSON with 'isImageReceived' (boolean) and 'description' (string).",
+  prompt: "Inspect this small image file. Does it appear to be a single pixel or placeholder image? Return a JSON object with keys: isImageReceived (boolean) and description (string).",
   images: [
     {
       mimeType: "image/png",
@@ -92,6 +101,14 @@ const imageDuration = Date.now() - imageStart;
 
 console.log(`Image Call Latency: ${imageDuration}ms`);
 console.log(`ToolResult ok:      ${imageResult.ok}`);
+console.log(`ToolResult cached:  ${imageResult.cached}`);
+
+// Clean up temp DB
+try {
+  fs.unlinkSync(tempDbPath);
+} catch {
+  // Ignore
+}
 
 if (!imageResult.ok) {
   console.error("FAIL: Image generation failed:", imageResult.error);

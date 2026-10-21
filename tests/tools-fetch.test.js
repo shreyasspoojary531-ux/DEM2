@@ -264,7 +264,7 @@ test("fetchPage - aborts when redirect loop exceeds 3 hops", async () => {
   const result = await fetcher("https://public.test/start");
 
   assert.equal(result.ok, false);
-  assert.equal(result.error.code, "UNAVAILABLE");
+  assert.equal(result.error.code, "UPSTREAM_ERROR");
   assert.ok(result.error.message.includes("Too many redirects"));
 });
 
@@ -280,7 +280,7 @@ test("fetchPage - rejects unsupported content types", async () => {
   const result = await fetcher("https://example.test/document.pdf");
 
   assert.equal(result.ok, false);
-  assert.equal(result.error.code, "UNAVAILABLE");
+  assert.equal(result.error.code, "UPSTREAM_ERROR");
   assert.ok(result.error.message.includes("Unsupported Content-Type"));
 });
 
@@ -297,7 +297,7 @@ test("fetchPage - handles oversized body (>1MB)", async () => {
   const result = await fetcher("https://example.test/large");
 
   assert.equal(result.ok, false);
-  assert.equal(result.error.code, "UNAVAILABLE");
+  assert.equal(result.error.code, "UPSTREAM_ERROR");
   assert.ok(result.error.message.includes("exceeded size limit"));
 });
 
