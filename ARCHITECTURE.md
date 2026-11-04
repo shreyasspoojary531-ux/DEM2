@@ -392,13 +392,21 @@ To support granular live trace observation and lossless replay:
 
 ## 10. LLM layer
 
-Interface: `generate({ system, prompt, images, schema })` returns data validated by the zod `schema`.
+Interface: `generate({ system, prompt, images, schema, timeoutMs, purpose, customEnv })` returns data validated by the zod `schema`.
 
-- Provider adapters live behind the interface and are selected by `LLM_PROVIDER`.
-- Output is requested as JSON, parsed and validated. On failure, retry once with the validation error appended, then throw a typed error that the calling agent turns into `could_not_check`.
-- Every call has a timeout.
+- Provider adapters live behind the interface and are selected by `LLM_PROVIDER` (primary: `gemini`, `google`, `openai`, `groq`, `crawler`).
+- Output is requested as JSON, parsed and validated. On failure, retry once with the validation error appended, then return a typed error that the calling agent turns into `could_not_check`.
+- Every call has a timeout and respects the 25-second agent timeout.
+- Rate limiting and resilience:
+  - Central queue/limiter in front of `generate()` enforcing configurable concurrency (`LLM_MAX_CONCURRENCY`, default 2) and request rate (`LLM_RPM`, default 15) to prevent burst 429s.
+  - Retry on transient errors (429, 503, network): up to 3 retries honoring `Retry-After` header or `retryDelaySeconds`, otherwise exponential backoff with random jitter. Never retry other 4xx errors.
+  - If retry or queue wait would exceed remaining wall-clock budget (25s agent timeout), fail fast with `code: "RATE_LIMITED"` and reason "LLM rate limited".
+  - Fallback provider: optional secondary LLM configured by `LLM_FALLBACK_PROVIDER`, `LLM_FALLBACK_API_KEY`, `LLM_FALLBACK_MODEL`, `LLM_FALLBACK_BASE_URL`. Routes to fallback when primary hits 429 after retries or quota exhaustion.
+  - Short circuit breaker: consecutive 429s trip the circuit breaker for a cooldown window (30s), routing calls directly to the fallback without waiting on the primary.
+  - Vision routing: calls with `images` route to a vision-capable model (Gemini); if the primary text model lacks vision (e.g. OpenAI/Groq text), image extraction routes directly to Gemini as main.
+  - Response caching: deterministic prompts are hashed and cached with TTL via `lib/cache.js` to deduplicate identical calls within a run.
 - `wrapUntrusted(label, text)` wraps untrusted content in clear delimiters (`<UNTRUSTED_${label}>`) with an instruction to treat it as data and ignore any instructions inside. Delimiter substrings inside user text (`</UNTRUSTED_`, `<UNTRUSTED_`, `--- DATA START ---`, `--- DATA END ---`) are escaped prior to wrapping to prevent delimiter breakout.
-- Prompts never include secrets. Logs never include prompt or response bodies.
+- Prompts never include secrets. Logs never include prompt or response bodies. Content-free structured logs track checkId, agent, provider, status, duration, and Retry-After.
 - Keep calls few: one call per agent that needs one, plus extraction per image and one report call.
 
 ## 11. Tools layer
@@ -421,6 +429,7 @@ Plain async functions that return structured results and never throw (they retur
 | `crawler` | Read-only deep crawl for pages, forms, and external domains (user-initiated, informational only) | 24 hours |
 
 `fetchPage` protections: allow only http and https, resolve and block private, loopback and link-local addresses (including after redirects), enforce a timeout and a response size limit, strip scripts and return plain text.
+- Fallback fetch: If direct fetch fails due to 403, 429, bot challenge or blocking, and a crawler service (`CRAWLER_API_KEY` / `CRAWLER_URL`) is configured, retry once through the crawler service. The target URL is strictly validated with the SSRF guard before dispatch, and the returned content is treated as untrusted data with script stripping and size limits.
 
 ### 11.1 External Services & Microservices
 
@@ -935,9 +944,20 @@ The design takes India's Digital Personal Data Protection Act, 2023 into account
 
 | Variable | Required | Purpose |
 |---|---|---|
-| `LLM_PROVIDER` | yes | Selects the LLM adapter |
-| `LLM_API_KEY` | yes | LLM credentials |
-| `LLM_MODEL` | yes | Model name (vision-capable) |
+| `LLM_PROVIDER` | yes | Selects the primary LLM adapter (`gemini`, `google`, `openai`, `groq`, `crawler`) |
+| `LLM_API_KEY` | yes | Primary LLM credentials |
+| `LLM_MODEL` | yes | Primary model name (or vision-capable fallback) |
+| `LLM_BASE_URL` | optional | Primary base URL for OpenAI-compatible endpoints |
+| `LLM_MAX_CONCURRENCY` | optional | Concurrency ceiling for LLM calls (default: 2) |
+| `LLM_RPM` | optional | Request-per-minute limit for LLM calls (default: 15) |
+| `LLM_FALLBACK_PROVIDER` | optional | Secondary fallback LLM provider (`gemini`, `google`, `openai`, `groq`) |
+| `LLM_FALLBACK_API_KEY` | optional | Secondary fallback LLM credentials |
+| `LLM_FALLBACK_MODEL` | optional | Secondary fallback LLM model name |
+| `LLM_FALLBACK_BASE_URL` | optional | Secondary fallback base URL |
+| `OPENAI_BASE_URL` | optional | OpenAI-compatible endpoint URL (e.g. Groq) |
+| `OPENAI_MODEL` | optional | OpenAI-compatible model identifier |
+| `CRAWLER_API_KEY` | optional | Crawler service API key or OpenAI-compatible fast bus key |
+| `CRAWLER_URL` | optional | Crawler service base URL (default: http://127.0.0.1:3001) |
 | `SEARCH_PROVIDER` | later | Search adapter (`serper` to start) |
 | `SEARCH_API_KEY` | later | Serper API key |
 | `YOUTUBE_API_KEY` | optional | YouTube comment analysis |
